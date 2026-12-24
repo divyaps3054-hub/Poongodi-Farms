@@ -772,21 +772,6 @@ body{
             Login
         </button>
 
-        <button class="google-btn" type="button" onclick="signup()">
-            Create account
-        </button>
-        <p class="family-text">Any verified email can sign up. All accounts share the farm records.</p>
-
-        <div id="verificationStep" style="display:none; margin-top:18px;">
-            <p id="verificationMessage">Enter the verification code sent to your email.</p>
-            <div class="input-group" style="margin-top:14px;">
-                <label for="verificationCode">Verification code</label>
-                <input type="text" id="verificationCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code">
-            </div>
-            <button class="login-btn" type="button" onclick="verifyLoginCode()">Verify and Login</button>
-            <button class="google-btn" type="button" onclick="resendLoginCode()">Resend code</button>
-        </div>
-
         <button class="google-btn" id="googleLoginButton" onclick="googleLogin()">
             Sign in with Google
         </button>
@@ -1278,8 +1263,7 @@ async function refreshFarmSession(session){
 }
 
 function isAuthRequest(path){
-    return path.startsWith("/api/login") || path.startsWith("/api/signup") ||
-        path.startsWith("/api/auth/");
+    return path.startsWith("/api/login") || path.startsWith("/api/auth/");
 }
 
 async function loadRecords(){
@@ -1317,7 +1301,6 @@ function calculateTotalSales(){
 /* ================= LOGIN ================= */
 
 async function login(){
-    const user = document.getElementById("userSelect").value;
     const email = document.getElementById("email").value.trim();
     const password = document.getElementById("password").value;
     if(!email || !password){
@@ -1325,25 +1308,13 @@ async function login(){
         return;
     }
 
-    pendingLoginChallengeId = "";
-    document.getElementById("verificationStep").style.display = "none";
-    document.getElementById("verificationCode").value = "";
     clearFarmSession();
     try{
         const result = await apiRequest("/api/login", {
             method:"POST",
-            body:JSON.stringify({
-                user,
-                email,
-                password
-            })
+            body:JSON.stringify({email, password})
         });
-        if(!result.challengeId) throw new Error("The server did not start email verification. Please try again.");
-        pendingLoginChallengeId = result.challengeId;
-        document.getElementById("verificationMessage").innerText =
-            result.message || "Enter the verification code sent to your email.";
-        document.getElementById("verificationCode").value = "";
-        document.getElementById("verificationStep").style.display = "block";
+        await completeLogin(result);
     }catch(error){
         alert(error.message === "Failed to fetch"
             ? "Backend is not running. Start the app with: npm start"
@@ -1351,76 +1322,6 @@ async function login(){
         return;
     }
 
-}
-
-async function signup(){
-    const email = document.getElementById("email").value.trim();
-    const password = document.getElementById("password").value;
-    if(!email || !password){
-        alert("Enter an email and password to create an account.");
-        return;
-    }
-    if(password.length < 8){
-        alert("Password must be at least 8 characters.");
-        return;
-    }
-
-    pendingLoginChallengeId = "";
-    document.getElementById("verificationStep").style.display = "none";
-    document.getElementById("verificationCode").value = "";
-    clearFarmSession();
-    try{
-        const result = await apiRequest("/api/signup", {
-            method:"POST",
-            body:JSON.stringify({email, password})
-        });
-        if(!result.challengeId) throw new Error("The server did not start email verification. Please try again.");
-        pendingLoginChallengeId = result.challengeId;
-        document.getElementById("verificationMessage").innerText =
-            result.message || "Enter the verification code sent to your email.";
-        document.getElementById("verificationCode").value = "";
-        document.getElementById("verificationStep").style.display = "block";
-    }catch(error){
-        alert(error.message);
-    }
-}
-
-let pendingLoginChallengeId = "";
-
-async function verifyLoginCode(){
-    const code = document.getElementById("verificationCode").value.trim();
-    if(!pendingLoginChallengeId || !/^\d{6}$/.test(code)){
-        alert("Enter the 6-digit verification code.");
-        return;
-    }
-    try{
-        const result = await apiRequest("/api/login/verify", {
-            method:"POST",
-            body:JSON.stringify({challengeId:pendingLoginChallengeId, code})
-        });
-        if(!result.session || !result.session.access_token || !result.session.refresh_token){
-            throw new Error("Supabase did not complete sign-in. Please try again.");
-        }
-        pendingLoginChallengeId = "";
-        await completeLogin(result);
-    }catch(error){
-        alert(error.message);
-    }
-}
-
-async function resendLoginCode(){
-    if(!pendingLoginChallengeId) return;
-    try{
-        const result = await apiRequest("/api/login/resend", {
-            method:"POST",
-            body:JSON.stringify({challengeId:pendingLoginChallengeId})
-        });
-        document.getElementById("verificationMessage").innerText =
-            result.message || "A new verification code was sent to your email.";
-        document.getElementById("verificationCode").value = "";
-    }catch(error){
-        alert(error.message);
-    }
 }
 
 async function completeLogin(result){
@@ -1432,7 +1333,6 @@ async function completeLogin(result){
     localStorage.setItem("currentFarmUser",currentUser);
     saveFarmSession(result.session);
     document.getElementById("password").value = "";
-    document.getElementById("verificationCode").value = "";
 
     try{
         await loadRecords();
@@ -1499,7 +1399,6 @@ async function logout(event){
         console.error("Farm logout could not reach Supabase:", error);
     }
     clearFarmSession();
-    pendingLoginChallengeId = "";
 
     currentUser="";
     canEdit=false;
@@ -1509,8 +1408,6 @@ async function logout(event){
     document.getElementById("loginPage").style.display="flex";
     document.getElementById("email").value="";
     document.getElementById("password").value="";
-    document.getElementById("verificationCode").value="";
-    document.getElementById("verificationStep").style.display="none";
 
 }
 
@@ -1571,8 +1468,6 @@ function applyLanguage(){
     const textPairs = [
         ["Family Farm Management", "குடும்ப பண்ணை மேலாண்மை"],
         ["Sign in with Google", "Google மூலம் உள்நுழைக"],
-        ["Create account", "கணக்கை உருவாக்கு"],
-        ["Any verified email can sign up. All accounts share the farm records.", "சரிபார்க்கப்பட்ட எந்த மின்னஞ்சலிலும் கணக்கு உருவாக்கலாம். எல்லா கணக்குகளும் பண்ணை பதிவுகளைப் பகிரும்."],
         ["Dashboard", "முகப்பு"],
         ["Add Daily Data", "தினசரி தகவல் சேர்க்கவும்"],
         ["History", "வரலாறு"],
@@ -1711,8 +1606,6 @@ async function handleGoogleCredential(response){
         if(!result.session || !result.session.access_token || !result.session.refresh_token){
             throw new Error("Google sign-in did not return a valid Supabase session. Please try again.");
         }
-        pendingLoginChallengeId = "";
-        document.getElementById("verificationStep").style.display = "none";
         await completeLogin(result);
     }catch(error){
         alert(error.message);

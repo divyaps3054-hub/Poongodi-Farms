@@ -325,8 +325,6 @@ if (process.env.FARM_USERS) {
     accounts.push(...configuredAccounts.filter((account) => account && typeof account === "object"));
   }
 }
-const loginChallenges = new Map();
-
 function accountForEmail(email) {
   const normalizedEmail = String(email || "").trim().toLowerCase();
   if (!normalizedEmail || !Array.isArray(accounts)) return null;
@@ -393,51 +391,18 @@ async function notifyLogin(account, request) {
   if (!response.ok) console.error("Login notification failed:", await response.text());
 }
 
-function createLoginChallenge(email, type = "email") {
-  const now = Date.now();
-  for (const [id, challenge] of loginChallenges) {
-    if (challenge.expiresAt <= now) loginChallenges.delete(id);
-  }
-  const challengeId = crypto.randomBytes(32).toString("hex");
-  loginChallenges.set(challengeId, {
-    email,
-    type,
-    expiresAt: now + 5 * 60 * 1000,
-    attempts: 0,
-    resends: 0,
-    lastSentAt: now,
-  });
-  return challengeId;
-}
-
 function authFailureMessage(error, flow) {
   const code = String(error.code || "").toLowerCase();
   const providerMessage = String(error.message || "").toLowerCase();
+  if (code === "auth_not_configured") {
+    return { status: 503, message: "Supabase Auth is not configured on the backend. Set SUPABASE_ANON_KEY in Render." };
+  }
   if (flow === "password") {
     if (code.includes("email_not_confirmed") || providerMessage.includes("email not confirmed")) {
       return { status: 403, message: "This account's email is not verified. Verify it in Supabase Auth, then try again." };
     }
     if (error.status === 400 || error.status === 401 || code.includes("invalid_credentials")) {
       return { status: 401, message: "Invalid email or password." };
-    }
-  }
-  if (flow === "otp") {
-    if ((code.includes("expired") || providerMessage.includes("expired")) &&
-        !providerMessage.includes("invalid")) {
-      return { status: 401, message: "The verification code expired. Request a new code." };
-    }
-    if ([400, 401, 403, 422].includes(error.status)) {
-      return { status: 401, message: "Invalid or expired verification code. Check it or request a new one." };
-    }
-  }
-  if (flow === "signup") {
-    if (code.includes("user_already_exists") ||
-        providerMessage.includes("already registered") ||
-        providerMessage.includes("already exists")) {
-      return { status: 409, message: "An account with this email may already exist. Try signing in instead." };
-    }
-    if ([400, 422].includes(error.status)) {
-      return { status: 400, message: "Could not create the account. Check the email and password requirements, then try again." };
     }
   }
   if (flow === "google" && [400, 401, 403].includes(error.status)) {
@@ -448,18 +413,6 @@ function authFailureMessage(error, flow) {
   }
   console.error("Supabase authentication request failed:", error.status || "network", code || "unknown");
   return { status: 503, message: "Authentication is temporarily unavailable. Please try again later." };
-}
-
-async function revokeSupabaseSession(authSession) {
-  if (!authSession || !authSession.access_token) return;
-  try {
-    await supabaseAuthRequest("logout?scope=local", {
-      accessToken: authSession.access_token,
-      body: {},
-    });
-  } catch (error) {
-    console.error("Could not revoke rejected Supabase session:", error.status || "network");
-  }
 }
 
 const server = http.createServer(async (request, response) => {
@@ -475,43 +428,6 @@ const server = http.createServer(async (request, response) => {
       });
       return response.end();
     }
-    if (request.method === "POST" && url.pathname === "/api/signup") {
-      const body = await readBody(request);
-      const email = String(body.email || "").trim().toLowerCase();
-      const password = String(body.password || "");
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return sendJson(response, 400, { error: "Enter a valid email address." });
-      }
-      if (password.length < 8) {
-        return sendJson(response, 400, { error: "Password must be at least 8 characters." });
-      }
-      try {
-        const signup = await supabaseAuthRequest("signup", {
-          body: { email, password },
-        });
-        if (!signup.user ||
-            (Array.isArray(signup.user.identities) && signup.user.identities.length === 0)) {
-          return sendJson(response, 409, { error: "An account with this email may already exist. Try signing in instead." });
-        }
-        let challengeType = "signup";
-        if (signup.session && signup.session.access_token) {
-          await revokeSupabaseSession(signup.session);
-          await supabaseAuthRequest("otp", {
-            body: { email, create_user: false },
-          });
-          challengeType = "email";
-        }
-        const challengeId = createLoginChallenge(email, challengeType);
-        return sendJson(response, 200, {
-          challengeId,
-          message: "We sent a verification code to your email. Verify it within 5 minutes to create your account.",
-        });
-      } catch (error) {
-        const failure = authFailureMessage(error, "signup");
-        return sendJson(response, failure.status, { error: failure.message });
-      }
-    }
-
     if (request.method === "POST" && url.pathname === "/api/login") {
       const body = await readBody(request);
       const email = String(body.email || "").trim().toLowerCase();
@@ -519,114 +435,24 @@ const server = http.createServer(async (request, response) => {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) {
         return sendJson(response, 401, { error: "Invalid email or password." });
       }
-      let passwordSession;
       try {
-        passwordSession = await supabaseAuthRequest("token?grant_type=password", {
+        const authSession = await supabaseAuthRequest("token?grant_type=password", {
           body: { email, password },
         });
-        await supabaseAuthRequest("otp", {
-          body: { email, create_user: false },
-        });
-        const challengeId = createLoginChallenge(email);
-        return sendJson(response, 200, {
-          challengeId,
-          message: "Supabase sent a verification code to your email. Enter it within 5 minutes.",
-        });
-      } catch (error) {
-        const failure = authFailureMessage(error, "password");
-        return sendJson(response, failure.status, { error: failure.message });
-      } finally {
-        if (passwordSession && passwordSession.access_token) {
-          try {
-            await supabaseAuthRequest("logout?scope=local", {
-              accessToken: passwordSession.access_token,
-              body: {},
-            });
-          } catch (error) {
-            console.error("Could not discard pre-verification Supabase session:", error.status || "network");
-          }
-        }
-      }
-    }
-
-    if (request.method === "POST" && url.pathname === "/api/login/verify") {
-      const body = await readBody(request);
-      const challengeId = String(body.challengeId || "");
-      const code = String(body.code || "").trim();
-      const challenge = loginChallenges.get(challengeId);
-      if (!challenge || challenge.expiresAt <= Date.now()) {
-        loginChallenges.delete(challengeId);
-        return sendJson(response, 401, { error: "Verification code expired. Sign in again to get a new code." });
-      }
-      if (!/^\d{6}$/.test(code)) {
-        challenge.attempts++;
-        if (challenge.attempts >= 5) {
-          loginChallenges.delete(challengeId);
-          return sendJson(response, 429, { error: "Too many incorrect codes. Sign in again to get a new code." });
-        }
-        return sendJson(response, 401, { error: "Invalid verification code. Check it and try again." });
-      }
-      try {
-        const authSession = await supabaseAuthRequest("verify", {
-          body: { email: challenge.email, token: code, type: challenge.type },
-        });
-        const account = accountForEmail(challenge.email);
-        loginChallenges.delete(challengeId);
+        const account = accountForEmail(email);
         void notifyLogin(account, request).catch((error) =>
           console.error("Login notification failed:", error)
         );
         return sendJson(response, 200, {
           user: "PRS",
           canEdit: true,
+          email,
           session: responseSession(authSession),
         });
       } catch (error) {
-        challenge.attempts++;
-        if (challenge.attempts >= 5) {
-          loginChallenges.delete(challengeId);
-          return sendJson(response, 429, { error: "Too many incorrect codes. Sign in again to get a new code." });
-        }
-        const failure = authFailureMessage(error, "otp");
+        const failure = authFailureMessage(error, "password");
         return sendJson(response, failure.status, { error: failure.message });
       }
-    }
-
-    if (request.method === "POST" && url.pathname === "/api/login/resend") {
-      const body = await readBody(request);
-      const challengeId = String(body.challengeId || "");
-      const challenge = loginChallenges.get(challengeId);
-      if (!challenge || challenge.expiresAt <= Date.now()) {
-        loginChallenges.delete(challengeId);
-        return sendJson(response, 401, { error: "Verification code expired. Sign in again to get a new code." });
-      }
-      const now = Date.now();
-      if (now - challenge.lastSentAt < 30 * 1000) {
-        return sendJson(response, 429, { error: "Please wait 30 seconds before requesting another code." });
-      }
-      if (challenge.resends >= 3) {
-        return sendJson(response, 429, { error: "You have reached the resend limit. Sign in again to request a new code." });
-      }
-      try {
-        if (challenge.type === "signup") {
-          await supabaseAuthRequest("resend", {
-            body: { email: challenge.email, type: "signup" },
-          });
-        } else {
-          await supabaseAuthRequest("otp", {
-            body: { email: challenge.email, create_user: false },
-          });
-        }
-      } catch (error) {
-        const failure = authFailureMessage(error, "otp");
-        return sendJson(response, failure.status, { error: failure.message });
-      }
-      challenge.attempts = 0;
-      challenge.resends++;
-      challenge.lastSentAt = Date.now();
-      challenge.expiresAt = challenge.lastSentAt + 5 * 60 * 1000;
-      return sendJson(response, 200, {
-        message: "Supabase sent a new verification code. Enter it within 5 minutes.",
-      });
     }
 
     if (request.method === "POST" && url.pathname === "/api/auth/refresh") {
