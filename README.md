@@ -1,6 +1,6 @@
 # Poongodi Natural Farm
 
-Full-stack farm management app with a browser frontend and a Node.js backend. Daily records are stored in `data/records.json` and are separated by family member.
+Full-stack farm management app with a browser frontend and a Node.js backend. The backend uses the existing Supabase `public.farm_records` table; JSON files are retained for legacy migration and local backups.
 
 ## Run locally
 
@@ -13,24 +13,22 @@ No database package or build step is required. The server creates the `data/reco
 
 ## API
 
-- `POST /api/login` - validates a family member.
-- `GET /api/records?user=<name>` - returns that user's records.
+- `POST /api/login` - validates credentials with Supabase Auth and starts email OTP verification.
+- `POST /api/login/verify` - completes Supabase email OTP verification.
+- `POST /api/login/resend` - requests a new Supabase email OTP.
+- `POST /api/auth/refresh` - refreshes a Supabase Auth session.
+- `POST /api/auth/google/token` - validates a Google ID token with Supabase Auth.
+- `POST /api/logout` - revokes the current Supabase Auth session.
+- `GET /api/records` - returns the shared farm records after session validation.
 - `POST /api/records` - creates a record.
 - `PUT /api/records/:id` - updates a record.
-- `DELETE /api/records/:id?user=<name>` - deletes a record.
+- `DELETE /api/records/:id` - deletes a record.
 
 The frontend uses these endpoints for login, daily data, history, dashboard, and reports. Profile photos remain local to the browser because they are presentation preferences rather than farm records.
 
-## Local account access
+## Account setup
 
-Every authenticated farm account can add, edit, and delete daily records from any device. The backend still requires a valid login session for these operations:
-
-- Poongodi: `poongodi@poongodifarms.local` / `poongodi123`
-- Prabakaran: `prabakaran@poongodifarms.local` / `prabakaran123`
-- Rajindharan: `rajindharan@poongodifarms.local` / `rajindharan123`
-- Sajindharan: `sajindharan@poongodifarms.local` / `sajindharan123`
-
-The Google button currently shows the approved local account chooser. Real Google OAuth requires adding a Google Cloud Client ID, redirect URI, and server-side OAuth verification before deploying publicly.
+Email/password and Google sign-in use Supabase Auth. This configuration allows anyone with a valid email address to create an account, verify the email code, and access the shared farm records. Every authenticated account can read, add, edit, and delete records. Existing account files and password hashes are not used to authorize access. GitHub Pages calls the Render backend; passwords are sent only to Supabase Auth and are never compared or stored by the frontend or this server.
 
 ## GitHub Pages and shared data
 
@@ -53,25 +51,27 @@ The backend supports CORS through `ALLOWED_ORIGIN`. Set that environment variabl
 window.FARM_API_URL = "https://poongodi-farms-api.onrender.com";
 ```
 
-The JSON file is shared by all devices while the service is running. For durable production storage across redeploys, replace the JSON file with a managed database or attach persistent storage in Render.
+The existing Supabase database is shared by all devices. The Render disk remains available for legacy JSON migration and backups.
 
-### Secure authentication and login alerts
+### Supabase Auth, email OTP, and database security
 
-Set `FARM_USERS` in Render as a JSON array. Passwords must be scrypt hashes, never plain text:
+Configure these Supabase Auth settings without recreating the project or database:
 
-```json
-[
-  {"user":"Poongodi","email":"your-real-email@example.com","passwordHash":"SALT:HASH","canEdit":true},
-  {"user":"Prabakaran","email":"viewer@example.com","passwordHash":"SALT:HASH","canEdit":false}
-]
-```
+1. Enable Email sign-ups and configure SMTP under **Authentication → SMTP Settings** so new users receive a confirmation code.
+2. Set both the signup confirmation and email OTP templates to include `{{ .Token }}` so Supabase sends a code, not only a magic link.
+3. Configure the Google provider with the same OAuth client ID used by `backend-config.js`, and its client secret in Supabase.
+4. Run [farm_records_rls.sql](./supabase/farm_records_rls.sql) in the Supabase SQL Editor. It enables RLS on the existing `public.farm_records` table, denies `anon` access, and allows all authenticated users to access the shared records. It does not drop or recreate tables or rows.
+5. Run the read-only checks in [verify_farm_records_rls.sql](./supabase/verify_farm_records_rls.sql) and confirm `farm_records` has RLS enabled and the authenticated access policy is present.
 
-Create a password hash locally:
+Set these Render environment variables:
 
-```bash
-node -e "const c=require('crypto');const p=process.argv[1];const s=c.randomBytes(16).toString('hex');console.log(s+':'+c.scryptSync(p,s,64).toString('hex'))" "your strong password"
-```
+- `SUPABASE_URL` - the existing Supabase project URL.
+- `SUPABASE_ANON_KEY` - the project's public/anon API key; keep it in Render for the backend flow.
+- `SUPABASE_SERVICE_ROLE_KEY` - server-side only; used only for the existing legacy JSON-to-Supabase fallback. Never put it in frontend files.
+- `FARM_USERS` - optional legacy account list used only for login alerts; it does not restrict authentication or farm data access.
+- `GOOGLE_CLIENT_ID` and `ALLOWED_ORIGIN` - keep the existing values.
+- `RESEND_API_KEY` is optional and only used for existing login-alert emails; Supabase SMTP sends OTP emails.
 
-The server checks the selected family member and exact email together, issues a session token, and protects records API calls. Optional login alerts can be enabled with Resend by setting `RESEND_API_KEY`, `LOGIN_ALERT_TO`, and `LOGIN_ALERT_FROM`. Passwords are never included in notifications.
+Supabase Auth stores and verifies passwords. New email accounts must verify the signup code before receiving a session; subsequent email logins require the password step and another OTP. Challenges expire after 5 minutes, allow at most five OTP attempts, and enforce a resend cooldown. The existing farm records are not modified by the auth/RLS setup.
 
-Email/password login only succeeds for an email with an existing stored scrypt password hash, and the entered password must match that hash. Unknown emails and Google-only accounts cannot create or initialize a password by attempting to log in. Google sign-in continues to validate the Google credential with the configured client ID.
+All authenticated users can change or delete any shared farm record. Only enable public signup if you accept that any person who can verify an email can access the farm dashboard and shared records. Actual provider delivery and RLS behavior must be verified against the configured Supabase project after Render variables and dashboard settings are applied.

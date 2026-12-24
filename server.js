@@ -30,6 +30,11 @@ const SUPABASE_SERVICE_ROLE_KEY = String(
   .trim()
   .replace(/^['"]|['"]$/g, "")
   .replace(/\/rest\/v1\/?$/, "");
+const SUPABASE_ANON_KEY = String(
+  process.env.SUPABASE_ANON_KEY ||
+  process.env.SUPABASE_PUBLISHABLE_KEY ||
+  ""
+).trim();
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(YEAR_ARCHIVE_DIR, { recursive: true });
@@ -64,40 +69,117 @@ function localReadRecords() {
   return records;
 }
 
-async function supabaseRequest(pathname, options = {}) {
-  const response = await fetch(`${SUPABASE_URL}/rest/v1/${pathname}`, {
-    ...options,
-    headers: {
-      apikey: SUPABASE_SERVICE_ROLE_KEY,
-      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-      "Content-Type": "application/json",
-      ...(options.headers || {}),
-    },
-  });
-  if (!response.ok) {
-    const details = await response.text();
-    console.error("Supabase request failed:", response.status, details);
-    throw new Error(`Supabase request failed (${response.status}): ${details.slice(0, 240)}`);
+function supabaseError(status, code, message) {
+  const error = new Error(message || "Supabase request failed");
+  error.status = status;
+  error.code = code;
+  return error;
+}
+
+async function supabaseAuthRequest(endpoint, options = {}) {
+  if (!SUPABASE_ANON_KEY) {
+    throw supabaseError(503, "auth_not_configured", "Supabase Auth is not configured.");
+  }
+  let response;
+  try {
+    response = await fetch(`${SUPABASE_URL}/auth/v1/${endpoint}`, {
+      method: options.method || "POST",
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        "Content-Type": "application/json",
+        ...((options.accessToken || SUPABASE_ANON_KEY.startsWith("eyJ"))
+          ? { Authorization: `Bearer ${options.accessToken || SUPABASE_ANON_KEY}` }
+          : {}),
+      },
+      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+    });
+  } catch {
+    throw supabaseError(503, "auth_unavailable", "Supabase Auth is temporarily unavailable.");
   }
   const responseText = await response.text();
+  let payload = {};
+  try {
+    payload = responseText ? JSON.parse(responseText) : {};
+  } catch {
+    throw supabaseError(502, "invalid_auth_response", "Supabase Auth returned an invalid response.");
+  }
+  if (!response.ok) {
+    throw supabaseError(
+      response.status,
+      String(payload.code || payload.error_code || payload.error || ""),
+      String(payload.msg || payload.message || payload.error_description || "")
+    );
+  }
+  return payload;
+}
+
+async function supabaseRequest(pathname, accessToken, options = {}) {
+  if (!SUPABASE_ANON_KEY || !accessToken) {
+    throw supabaseError(503, "database_auth_not_configured", "Authenticated database access is not configured.");
+  }
+  let response;
+  try {
+    response = await fetch(`${SUPABASE_URL}/rest/v1/${pathname}`, {
+      ...options,
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+        ...(options.headers || {}),
+      },
+    });
+  } catch {
+    throw supabaseError(503, "database_unavailable", "Farm data is temporarily unavailable.");
+  }
+  const responseText = await response.text();
+  if (!response.ok) {
+    console.error("Supabase database request failed:", response.status);
+    throw supabaseError(response.status, "database_request_failed", "Farm data could not be loaded or saved.");
+  }
   return responseText ? JSON.parse(responseText) : null;
 }
 
-async function readRecords() {
-  if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
-    const rows = await supabaseRequest("farm_records?select=record&order=record_date.asc");
-    if (rows.length) return rows.map((row) => row.record);
-    const legacyRecords = localReadRecords();
-    if (legacyRecords.length) {
-      await writeRecords(legacyRecords);
-      return legacyRecords;
-    }
-    return [];
+async function supabaseAdminRequest(pathname, options = {}) {
+  if (!SUPABASE_SERVICE_ROLE_KEY) {
+    throw supabaseError(503, "data_migration_not_configured", "Legacy farm data migration is not configured.");
   }
-  return localReadRecords();
+  let response;
+  try {
+    response = await fetch(`${SUPABASE_URL}/rest/v1/${pathname}`, {
+      ...options,
+      headers: {
+        apikey: SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        "Content-Type": "application/json",
+        ...(options.headers || {}),
+      },
+    });
+  } catch {
+    throw supabaseError(503, "database_unavailable", "Farm data migration could not connect to Supabase.");
+  }
+  const responseText = await response.text();
+  if (!response.ok) {
+    console.error("Supabase legacy migration failed:", response.status);
+    throw supabaseError(502, "data_migration_failed", "Legacy farm data could not be migrated.");
+  }
+  return responseText ? JSON.parse(responseText) : null;
 }
 
-async function writeRecords(records, changedRecord = null, deletedId = null) {
+async function readRecords(accessToken) {
+  const rows = await supabaseRequest(
+    "farm_records?select=record&order=record_date.asc",
+    accessToken
+  );
+  if (rows.length) return rows.map((row) => row.record);
+  const legacyRecords = localReadRecords();
+  if (legacyRecords.length) {
+    await writeRecords(legacyRecords);
+    return legacyRecords;
+  }
+  return [];
+}
+
+async function writeRecords(records, changedRecord = null, deletedId = null, accessToken = null) {
   const content = JSON.stringify(records, null, 2);
   const tempFile = `${RECORDS_FILE}.tmp`;
   fs.writeFileSync(tempFile, content, "utf8");
@@ -120,16 +202,23 @@ async function writeRecords(records, changedRecord = null, deletedId = null) {
       "utf8"
     );
   }
-  if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+  if (changedRecord || deletedId) {
+    if (!accessToken) {
+      throw supabaseError(401, "auth_required", "Sign in before changing farm records.");
+    }
     if (deletedId) {
-      await supabaseRequest(`farm_records?id=eq.${encodeURIComponent(deletedId)}`, { method: "DELETE" });
+      await supabaseRequest(
+        `farm_records?id=eq.${encodeURIComponent(deletedId)}`,
+        accessToken,
+        { method: "DELETE" }
+      );
     }
     if (changedRecord) {
       const databaseRecord = {
         ...changedRecord,
         updatedAt: normalizeRecordTimestamp(changedRecord.updatedAt),
       };
-      await supabaseRequest("farm_records", {
+      await supabaseRequest("farm_records", accessToken, {
         method: "POST",
         headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
         body: JSON.stringify({
@@ -140,8 +229,9 @@ async function writeRecords(records, changedRecord = null, deletedId = null) {
           updated_at: databaseRecord.updatedAt,
         }),
       });
-    } else if (!deletedId && records.length) {
-      await supabaseRequest("farm_records", {
+    }
+  } else if (records.length) {
+      await supabaseAdminRequest("farm_records", {
         method: "POST",
         headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
         body: JSON.stringify(records.map((record) => {
@@ -158,7 +248,6 @@ async function writeRecords(records, changedRecord = null, deletedId = null) {
           };
         })),
       });
-    }
   }
 }
 
@@ -174,7 +263,12 @@ function sendJson(response, status, body) {
 }
 
 function sendFile(response, filePath) {
-  const contentType = filePath.endsWith(".html") ? "text/html; charset=utf-8" : "image/png";
+  const contentTypes = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".png": "image/png",
+  };
+  const contentType = contentTypes[path.extname(filePath)] || "application/octet-stream";
   response.writeHead(200, { "Content-Type": contentType });
   response.end(fs.readFileSync(filePath));
 }
@@ -219,53 +313,70 @@ function normalizeRecordTimestamp(value) {
 }
 
 let accounts = readJsonWithBackup(ACCOUNTS_FILE, ACCOUNTS_BACKUP_FILE, []);
-const sessions = new Map();
-
-function hashPassword(password, salt = crypto.randomBytes(16).toString("hex")) {
-  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
-  return `${salt}:${hash}`;
+if (!Array.isArray(accounts)) accounts = [];
+if (process.env.FARM_USERS) {
+  let configuredAccounts;
+  try {
+    configuredAccounts = JSON.parse(process.env.FARM_USERS);
+  } catch {
+    console.error("FARM_USERS is not valid JSON; login alerts will use the saved account list only.");
+  }
+  if (Array.isArray(configuredAccounts)) {
+    accounts.push(...configuredAccounts.filter((account) => account && typeof account === "object"));
+  }
 }
+const loginChallenges = new Map();
 
-function verifyPassword(password, storedHash) {
-  const hash = String(storedHash || "");
-  const separator = hash.indexOf(":");
-  if (separator < 1) return false;
-  const salt = hash.slice(0, separator);
-  const expectedHex = hash.slice(separator + 1);
-  if (!/^(?:[a-f0-9]{2})+$/i.test(expectedHex)) return false;
-  const expected = Buffer.from(expectedHex, "hex");
-  const actual = crypto.scryptSync(password, salt, expected.length);
-  return crypto.timingSafeEqual(actual, expected);
-}
-
-function createSession(account) {
-  const token = crypto.randomBytes(32).toString("hex");
-  sessions.set(token, {
-    user: account.user,
-    email: account.googleEmail || account.email,
-  });
-  return token;
-}
-
-function authenticatedUser(request) {
-  const header = request.headers.authorization || "";
-  return header.startsWith("Bearer ") ? sessions.get(header.slice(7))?.user || null : null;
-}
-
-function authenticatedAccount(request) {
-  const header = request.headers.authorization || "";
-  if (!header.startsWith("Bearer ")) return null;
-  const session = sessions.get(header.slice(7));
-  if (!session) return null;
-  const email = String(session.email || "").toLowerCase();
+function accountForEmail(email) {
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  if (!normalizedEmail || !Array.isArray(accounts)) return null;
   return accounts.find((account) =>
     [account.email, account.googleEmail]
-      .some((candidate) => String(candidate || "").toLowerCase() === email)
+      .some((candidate) => String(candidate || "").trim().toLowerCase() === normalizedEmail)
   ) || null;
 }
 
+function responseSession(authSession) {
+  if (!authSession || !authSession.access_token || !authSession.refresh_token) {
+    throw supabaseError(502, "invalid_auth_response", "Supabase Auth did not return a valid session.");
+  }
+  const expiresIn = Number(authSession.expires_in) || 3600;
+  return {
+    access_token: authSession.access_token,
+    refresh_token: authSession.refresh_token,
+    expires_in: expiresIn,
+    expires_at: Number(authSession.expires_at) || Math.floor(Date.now() / 1000) + expiresIn,
+    token_type: authSession.token_type || "bearer",
+  };
+}
+
+async function authenticatedFarmUser(request) {
+  const header = request.headers.authorization || "";
+  if (!header.startsWith("Bearer ")) return null;
+  const accessToken = header.slice(7);
+  if (!accessToken) return null;
+  let user;
+  try {
+    user = await supabaseAuthRequest("user", {
+      method: "GET",
+      accessToken,
+    });
+  } catch (error) {
+    if (error.status === 401 || error.status === 403) return null;
+    throw error;
+  }
+  if (!user || !user.email) return null;
+  return {
+    user: "PRS",
+    email: user.email,
+    account: accountForEmail(user.email),
+    accessToken,
+    canEdit: true,
+  };
+}
+
 async function notifyLogin(account, request) {
-  if (!process.env.RESEND_API_KEY || !account.email) return;
+  if (!account || !process.env.RESEND_API_KEY || !account.email) return;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -282,19 +393,73 @@ async function notifyLogin(account, request) {
   if (!response.ok) console.error("Login notification failed:", await response.text());
 }
 
-function accountFor(user) {
-  return accounts.find((account) => account.user === user);
+function createLoginChallenge(email, type = "email") {
+  const now = Date.now();
+  for (const [id, challenge] of loginChallenges) {
+    if (challenge.expiresAt <= now) loginChallenges.delete(id);
+  }
+  const challengeId = crypto.randomBytes(32).toString("hex");
+  loginChallenges.set(challengeId, {
+    email,
+    type,
+    expiresAt: now + 5 * 60 * 1000,
+    attempts: 0,
+    resends: 0,
+    lastSentAt: now,
+  });
+  return challengeId;
 }
 
-function userCanEdit(user) {
-  return Boolean(user && accountFor(user));
+function authFailureMessage(error, flow) {
+  const code = String(error.code || "").toLowerCase();
+  const providerMessage = String(error.message || "").toLowerCase();
+  if (flow === "password") {
+    if (code.includes("email_not_confirmed") || providerMessage.includes("email not confirmed")) {
+      return { status: 403, message: "This account's email is not verified. Verify it in Supabase Auth, then try again." };
+    }
+    if (error.status === 400 || error.status === 401 || code.includes("invalid_credentials")) {
+      return { status: 401, message: "Invalid email or password." };
+    }
+  }
+  if (flow === "otp") {
+    if ((code.includes("expired") || providerMessage.includes("expired")) &&
+        !providerMessage.includes("invalid")) {
+      return { status: 401, message: "The verification code expired. Request a new code." };
+    }
+    if ([400, 401, 403, 422].includes(error.status)) {
+      return { status: 401, message: "Invalid or expired verification code. Check it or request a new one." };
+    }
+  }
+  if (flow === "signup") {
+    if (code.includes("user_already_exists") ||
+        providerMessage.includes("already registered") ||
+        providerMessage.includes("already exists")) {
+      return { status: 409, message: "An account with this email may already exist. Try signing in instead." };
+    }
+    if ([400, 422].includes(error.status)) {
+      return { status: 400, message: "Could not create the account. Check the email and password requirements, then try again." };
+    }
+  }
+  if (flow === "google" && [400, 401, 403].includes(error.status)) {
+    return { status: 401, message: "Google sign-in could not be verified. Please try again." };
+  }
+  if (error.status === 429) {
+    return { status: 429, message: "Too many attempts. Please wait and try again." };
+  }
+  console.error("Supabase authentication request failed:", error.status || "network", code || "unknown");
+  return { status: 503, message: "Authentication is temporarily unavailable. Please try again later." };
 }
 
-function saveAccounts() {
-  const tempFile = `${ACCOUNTS_FILE}.tmp`;
-  fs.writeFileSync(tempFile, JSON.stringify(accounts, null, 2), "utf8");
-  fs.renameSync(tempFile, ACCOUNTS_FILE);
-  fs.copyFileSync(ACCOUNTS_FILE, ACCOUNTS_BACKUP_FILE);
+async function revokeSupabaseSession(authSession) {
+  if (!authSession || !authSession.access_token) return;
+  try {
+    await supabaseAuthRequest("logout?scope=local", {
+      accessToken: authSession.access_token,
+      body: {},
+    });
+  } catch (error) {
+    console.error("Could not revoke rejected Supabase session:", error.status || "network");
+  }
 }
 
 const server = http.createServer(async (request, response) => {
@@ -310,110 +475,259 @@ const server = http.createServer(async (request, response) => {
       });
       return response.end();
     }
+    if (request.method === "POST" && url.pathname === "/api/signup") {
+      const body = await readBody(request);
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return sendJson(response, 400, { error: "Enter a valid email address." });
+      }
+      if (password.length < 8) {
+        return sendJson(response, 400, { error: "Password must be at least 8 characters." });
+      }
+      try {
+        const signup = await supabaseAuthRequest("signup", {
+          body: { email, password },
+        });
+        if (!signup.user ||
+            (Array.isArray(signup.user.identities) && signup.user.identities.length === 0)) {
+          return sendJson(response, 409, { error: "An account with this email may already exist. Try signing in instead." });
+        }
+        let challengeType = "signup";
+        if (signup.session && signup.session.access_token) {
+          await revokeSupabaseSession(signup.session);
+          await supabaseAuthRequest("otp", {
+            body: { email, create_user: false },
+          });
+          challengeType = "email";
+        }
+        const challengeId = createLoginChallenge(email, challengeType);
+        return sendJson(response, 200, {
+          challengeId,
+          message: "We sent a verification code to your email. Verify it within 5 minutes to create your account.",
+        });
+      } catch (error) {
+        const failure = authFailureMessage(error, "signup");
+        return sendJson(response, failure.status, { error: failure.message });
+      }
+    }
+
     if (request.method === "POST" && url.pathname === "/api/login") {
       const body = await readBody(request);
-      const email = String(body.email || "").trim();
+      const email = String(body.email || "").trim().toLowerCase();
       const password = String(body.password || "");
-      const selectedUser = "PRS";
-      if (!email.includes("@") || password.length < 8) {
-        return sendJson(response, 400, { error: "Enter a valid email and use an 8-character password" });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) {
+        return sendJson(response, 401, { error: "Invalid email or password." });
       }
-      const matchingAccounts = accounts.filter((candidate) =>
-        String(candidate.email || "").trim().toLowerCase() === email.toLowerCase()
-      );
-      if (!matchingAccounts.length) {
-        return sendJson(response, 401, { error: "Invalid user, email, or password" });
-      }
-      const account = matchingAccounts.find((candidate) =>
-        candidate.passwordHash && verifyPassword(password, candidate.passwordHash)
-      );
-      if (!account) {
-        const hasPassword = matchingAccounts.some((candidate) => candidate.passwordHash);
-        return sendJson(response, 401, {
-          error: hasPassword
-            ? "Invalid user, email, or password"
-            : "No email/password password is set for this account. Use Google sign-in or contact the farm administrator to set one.",
+      let passwordSession;
+      try {
+        passwordSession = await supabaseAuthRequest("token?grant_type=password", {
+          body: { email, password },
         });
+        await supabaseAuthRequest("otp", {
+          body: { email, create_user: false },
+        });
+        const challengeId = createLoginChallenge(email);
+        return sendJson(response, 200, {
+          challengeId,
+          message: "Supabase sent a verification code to your email. Enter it within 5 minutes.",
+        });
+      } catch (error) {
+        const failure = authFailureMessage(error, "password");
+        return sendJson(response, failure.status, { error: failure.message });
+      } finally {
+        if (passwordSession && passwordSession.access_token) {
+          try {
+            await supabaseAuthRequest("logout?scope=local", {
+              accessToken: passwordSession.access_token,
+              body: {},
+            });
+          } catch (error) {
+            console.error("Could not discard pre-verification Supabase session:", error.status || "network");
+          }
+        }
       }
-      account.user = selectedUser;
-      account.canEdit = true;
-      saveAccounts();
-      const token = createSession(account);
-      void notifyLogin(account, request);
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/login/verify") {
+      const body = await readBody(request);
+      const challengeId = String(body.challengeId || "");
+      const code = String(body.code || "").trim();
+      const challenge = loginChallenges.get(challengeId);
+      if (!challenge || challenge.expiresAt <= Date.now()) {
+        loginChallenges.delete(challengeId);
+        return sendJson(response, 401, { error: "Verification code expired. Sign in again to get a new code." });
+      }
+      if (!/^\d{6}$/.test(code)) {
+        challenge.attempts++;
+        if (challenge.attempts >= 5) {
+          loginChallenges.delete(challengeId);
+          return sendJson(response, 429, { error: "Too many incorrect codes. Sign in again to get a new code." });
+        }
+        return sendJson(response, 401, { error: "Invalid verification code. Check it and try again." });
+      }
+      try {
+        const authSession = await supabaseAuthRequest("verify", {
+          body: { email: challenge.email, token: code, type: challenge.type },
+        });
+        const account = accountForEmail(challenge.email);
+        loginChallenges.delete(challengeId);
+        void notifyLogin(account, request).catch((error) =>
+          console.error("Login notification failed:", error)
+        );
+        return sendJson(response, 200, {
+          user: "PRS",
+          canEdit: true,
+          session: responseSession(authSession),
+        });
+      } catch (error) {
+        challenge.attempts++;
+        if (challenge.attempts >= 5) {
+          loginChallenges.delete(challengeId);
+          return sendJson(response, 429, { error: "Too many incorrect codes. Sign in again to get a new code." });
+        }
+        const failure = authFailureMessage(error, "otp");
+        return sendJson(response, failure.status, { error: failure.message });
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/login/resend") {
+      const body = await readBody(request);
+      const challengeId = String(body.challengeId || "");
+      const challenge = loginChallenges.get(challengeId);
+      if (!challenge || challenge.expiresAt <= Date.now()) {
+        loginChallenges.delete(challengeId);
+        return sendJson(response, 401, { error: "Verification code expired. Sign in again to get a new code." });
+      }
+      const now = Date.now();
+      if (now - challenge.lastSentAt < 30 * 1000) {
+        return sendJson(response, 429, { error: "Please wait 30 seconds before requesting another code." });
+      }
+      if (challenge.resends >= 3) {
+        return sendJson(response, 429, { error: "You have reached the resend limit. Sign in again to request a new code." });
+      }
+      try {
+        if (challenge.type === "signup") {
+          await supabaseAuthRequest("resend", {
+            body: { email: challenge.email, type: "signup" },
+          });
+        } else {
+          await supabaseAuthRequest("otp", {
+            body: { email: challenge.email, create_user: false },
+          });
+        }
+      } catch (error) {
+        const failure = authFailureMessage(error, "otp");
+        return sendJson(response, failure.status, { error: failure.message });
+      }
+      challenge.attempts = 0;
+      challenge.resends++;
+      challenge.lastSentAt = Date.now();
+      challenge.expiresAt = challenge.lastSentAt + 5 * 60 * 1000;
       return sendJson(response, 200, {
-        user: selectedUser,
-        canEdit: userCanEdit(account.user),
-        email,
-        token,
+        message: "Supabase sent a new verification code. Enter it within 5 minutes.",
       });
     }
 
-    if (request.method === "GET" && url.pathname === "/api/auth/google/accounts") {
-      return sendJson(response, 200, accounts.map(({ user, email, canEdit }) => ({ user, email, canEdit })));
-    }
-
-    if (request.method === "POST" && url.pathname === "/api/auth/google") {
-      return sendJson(response, 401, { error: "Use verified Google sign-in to authenticate" });
+    if (request.method === "POST" && url.pathname === "/api/auth/refresh") {
+      const body = await readBody(request);
+      const refreshToken = String(body.refresh_token || "");
+      if (!refreshToken) return sendJson(response, 401, { error: "Your session expired. Please sign in again." });
+      try {
+        const authSession = await supabaseAuthRequest("token?grant_type=refresh_token", {
+          body: { refresh_token: refreshToken },
+        });
+        return sendJson(response, 200, { session: responseSession(authSession) });
+      } catch (error) {
+        if (error.status === 400 || error.status === 401) {
+          return sendJson(response, 401, { error: "Your session expired. Please sign in again." });
+        }
+        const failure = authFailureMessage(error, "refresh");
+        return sendJson(response, failure.status, { error: failure.message });
+      }
     }
 
     if (request.method === "POST" && url.pathname === "/api/auth/google/token") {
       const body = await readBody(request);
-      const tokenResponse = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(body.credential || "")}`);
-      if (!tokenResponse.ok) return sendJson(response, 401, { error: "Google credential could not be verified" });
-      const profile = await tokenResponse.json();
+      let profile;
+      try {
+        const tokenResponse = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(body.credential || "")}`);
+        if (!tokenResponse.ok) return sendJson(response, 401, { error: "Google sign-in could not be verified." });
+        profile = await tokenResponse.json();
+      } catch {
+        return sendJson(response, 503, { error: "Google sign-in is temporarily unavailable. Please try again." });
+      }
       if (profile.aud !== GOOGLE_CLIENT_ID || profile.email_verified !== "true") {
-        return sendJson(response, 401, { error: "Google account verification failed" });
+        return sendJson(response, 401, { error: "Google sign-in could not be verified." });
       }
-      const selectedUser = "PRS";
-      let account = accounts.find((candidate) =>
-        (candidate.googleEmail || candidate.email || "").toLowerCase() === String(profile.email).toLowerCase()
-      );
-      if (account) {
-        account.user = "PRS";
-        account.canEdit = true;
-        saveAccounts();
+      const account = accountForEmail(profile.email);
+      try {
+        const authSession = await supabaseAuthRequest("token?grant_type=id_token", {
+          body: { provider: "google", id_token: body.credential },
+        });
+        void notifyLogin(account, request).catch((error) =>
+          console.error("Login notification failed:", error)
+        );
+        return sendJson(response, 200, {
+          user: "PRS",
+          canEdit: true,
+          session: responseSession(authSession),
+        });
+      } catch (error) {
+        const failure = authFailureMessage(error, "google");
+        return sendJson(response, failure.status, { error: failure.message });
       }
-      if (!account && selectedUser) {
-        account = {
-          user: selectedUser,
-          email: profile.email,
-          googleEmail: profile.email,
-          canEdit: userCanEdit(selectedUser),
-        };
-        accounts.push(account);
-        saveAccounts();
-      }
-      if (!account) return sendJson(response, 403, { error: "Google account could not be registered" });
-      const token = createSession(account);
-      void notifyLogin(account, request);
-      return sendJson(response, 200, { user: account.user, canEdit: userCanEdit(account.user), email: profile.email, token });
     }
 
-    if (request.method === "POST" && url.pathname === "/api/account/password") {
-      const account = authenticatedAccount(request);
-      if (!account) return sendJson(response, 401, { error: "Sign in before setting a password" });
-      const body = await readBody(request);
-      const password = String(body.password || "");
-      if (password.length < 8) return sendJson(response, 400, { error: "Password must be at least 8 characters" });
-      account.passwordHash = hashPassword(password);
-      saveAccounts();
+    if (request.method === "POST" && url.pathname === "/api/logout") {
+      const header = request.headers.authorization || "";
+      const accessToken = header.startsWith("Bearer ") ? header.slice(7) : "";
+      if (accessToken) {
+        try {
+          await supabaseAuthRequest("logout?scope=local", {
+            accessToken,
+            body: {},
+          });
+        } catch (error) {
+          console.error("Supabase logout failed:", error.status || "network");
+        }
+      }
       return sendJson(response, 200, { success: true });
     }
 
+    if (request.method === "POST" && url.pathname === "/api/account/password") {
+      const farmUser = await authenticatedFarmUser(request);
+      if (!farmUser) return sendJson(response, 401, { error: "Sign in before changing your password." });
+      const body = await readBody(request);
+      const password = String(body.password || "");
+      if (password.length < 8) return sendJson(response, 400, { error: "Password must be at least 8 characters." });
+      try {
+        await supabaseAuthRequest("user", {
+          method: "PUT",
+          accessToken: farmUser.accessToken,
+          body: { password },
+        });
+        return sendJson(response, 200, { success: true });
+      } catch (error) {
+        const failure = authFailureMessage(error, "password-update");
+        return sendJson(response, failure.status, { error: failure.message });
+      }
+    }
+
     if (url.pathname === "/api/records" && request.method === "GET") {
-      const user = authenticatedUser(request);
-      if (!user) return sendJson(response, 401, { error: "Login required" });
-      return sendJson(response, 200, await readRecords());
+      const farmUser = await authenticatedFarmUser(request);
+      if (!farmUser) return sendJson(response, 401, { error: "Your session is invalid or expired. Please sign in again." });
+      return sendJson(response, 200, await readRecords(farmUser.accessToken));
     }
 
     if (parts[0] === "api" && parts[1] === "records" && request.method === "POST") {
       const body = await readBody(request);
-      const user = authenticatedUser(request);
-      if (!user || !accountFor(user)) return sendJson(response, 403, { error: "Login required to add farm data" });
-      body.user = user;
+      const farmUser = await authenticatedFarmUser(request);
+      if (!farmUser) return sendJson(response, 401, { error: "Your session is invalid or expired. Please sign in again." });
+      body.user = farmUser.user;
       const validationError = validateRecord(body);
       if (validationError) return sendJson(response, 400, { error: validationError });
-      const records = await readRecords();
+      const records = await readRecords(farmUser.accessToken);
       const recordId = typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
         : `record-${Date.now()}-${crypto.randomBytes(8).toString("hex")}`;
@@ -429,15 +743,15 @@ const server = http.createServer(async (request, response) => {
         updatedAt: new Date().toISOString(),
       };
       records.push(record);
-      await writeRecords(records, record);
+      await writeRecords(records, record, null, farmUser.accessToken);
       return sendJson(response, 201, record);
     }
 
     if (parts[0] === "api" && parts[1] === "records" && parts[2] && request.method === "PUT") {
       const body = await readBody(request);
-      const authenticated = authenticatedUser(request);
-      if (!authenticated || !accountFor(authenticated)) return sendJson(response, 403, { error: "Login required to edit farm data" });
-      const records = await readRecords();
+      const farmUser = await authenticatedFarmUser(request);
+      if (!farmUser) return sendJson(response, 401, { error: "Your session is invalid or expired. Please sign in again." });
+      const records = await readRecords(farmUser.accessToken);
       const index = records.findIndex((record) => record.id === parts[2]);
       if (index < 0) return sendJson(response, 404, { error: "Record not found" });
       const normalizedDate = normalizeRecordDate(body.date);
@@ -447,22 +761,22 @@ const server = http.createServer(async (request, response) => {
       records[index] = {
         ...records[index],
         ...body,
+        user: farmUser.user,
         date: normalizedDate,
         id: records[index].id,
         updatedAt: new Date().toISOString(),
       };
-      await writeRecords(records, records[index]);
+      await writeRecords(records, records[index], null, farmUser.accessToken);
       return sendJson(response, 200, records[index]);
     }
 
     if (parts[0] === "api" && parts[1] === "records" && parts[2] && request.method === "DELETE") {
-      const user = url.searchParams.get("user");
-      const authenticated = authenticatedUser(request);
-      if (!authenticated || !accountFor(authenticated)) return sendJson(response, 403, { error: "Login required to delete farm data" });
-      const records = await readRecords();
+      const farmUser = await authenticatedFarmUser(request);
+      if (!farmUser) return sendJson(response, 401, { error: "Your session is invalid or expired. Please sign in again." });
+      const records = await readRecords(farmUser.accessToken);
       const nextRecords = records.filter((record) => record.id !== parts[2]);
       if (nextRecords.length === records.length) return sendJson(response, 404, { error: "Record not found" });
-      await writeRecords(nextRecords, null, parts[2]);
+      await writeRecords(nextRecords, null, parts[2], farmUser.accessToken);
       return sendJson(response, 204, {});
     }
 
@@ -471,9 +785,15 @@ const server = http.createServer(async (request, response) => {
         response.writeHead(302, { Location: FRONTEND_URL });
         return response.end();
       }
-      const requestedFile = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
-      const filePath = path.resolve(ROOT, requestedFile);
-      if (filePath.startsWith(ROOT) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+      const publicFiles = {
+        "/": "index.html",
+        "/index.html": "index.html",
+        "/logo.png": "logo.png",
+        "/backend-config.js": "backend-config.js",
+      };
+      const requestedFile = publicFiles[url.pathname];
+      const filePath = requestedFile ? path.join(ROOT, requestedFile) : "";
+      if (filePath && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
         return sendFile(response, filePath);
       }
     }
@@ -481,7 +801,7 @@ const server = http.createServer(async (request, response) => {
     sendJson(response, 404, { error: "Not found" });
   } catch (error) {
     console.error(error);
-    sendJson(response, 500, { error: error.message });
+    sendJson(response, 500, { error: "The server could not complete the request. Please try again later." });
   }
 });
 
