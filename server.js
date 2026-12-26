@@ -412,7 +412,10 @@ function authFailureMessage(error, flow) {
     }
   }
   if (flow === "google" && [400, 401, 403].includes(error.status)) {
-    return { status: 401, message: "Google sign-in could not be verified. Please try again." };
+    return {
+      status: 401,
+      message: "Google verified your account, but Supabase rejected the sign-in. In Supabase Auth > Providers > Google, enable Google and use the same OAuth client ID and secret. If new sign-ups are disabled, add this email under Authentication > Users first.",
+    };
   }
   if (error.status === 429) {
     return { status: 429, message: "Too many attempts. Please wait and try again." };
@@ -438,6 +441,7 @@ const server = http.createServer(async (request, response) => {
       return sendJson(response, 200, {
         configured: Boolean(SUPABASE_URL && SUPABASE_ANON_KEY),
         googleConfigured: Boolean(GOOGLE_CLIENT_ID),
+        googleClientId: GOOGLE_CLIENT_ID,
         supabaseUrlConfigured: Boolean(process.env.SUPABASE_URL),
       });
     }
@@ -491,15 +495,26 @@ const server = http.createServer(async (request, response) => {
       let profile;
       try {
         const tokenResponse = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(body.credential || "")}`);
-        if (!tokenResponse.ok) return sendJson(response, 401, { error: "Google sign-in could not be verified." });
+        if (!tokenResponse.ok) {
+          return sendJson(response, 401, {
+            error: "Google rejected this sign-in token. Check that the Google OAuth client allows https://divyaps3054-hub.github.io and matches the app's client ID.",
+          });
+        }
         profile = await tokenResponse.json();
       } catch {
         return sendJson(response, 503, { error: "Google sign-in is temporarily unavailable. Please try again." });
       }
       const emailVerified = profile.email_verified === true ||
         String(profile.email_verified || "").toLowerCase() === "true";
-      if (profile.aud !== GOOGLE_CLIENT_ID || !emailVerified || !profile.email) {
-        return sendJson(response, 401, { error: "Google sign-in could not be verified." });
+      if (profile.aud !== GOOGLE_CLIENT_ID) {
+        return sendJson(response, 401, {
+          error: "Google OAuth client ID does not match the backend. Set the same client ID in Render and backend-config.js.",
+        });
+      }
+      if (!emailVerified || !profile.email) {
+        return sendJson(response, 401, {
+          error: "Google did not confirm this account's email address. Try a verified Google account.",
+        });
       }
       const account = accountForEmail(profile.email);
       try {

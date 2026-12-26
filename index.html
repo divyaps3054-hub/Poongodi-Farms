@@ -1609,6 +1609,9 @@ async function handleGoogleCredential(response){
             if(!status.configured){
                 throw new Error("Google login is not configured on the server yet. Set SUPABASE_ANON_KEY in Render.");
             }
+            if(status.googleClientId && status.googleClientId !== window.GOOGLE_CLIENT_ID){
+                throw new Error("Google login setup mismatch: Render and backend-config.js must use the same Google OAuth client ID.");
+            }
         }
         const result = await apiRequest("/api/auth/google/token", {
             method:"POST",
