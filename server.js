@@ -110,10 +110,18 @@ async function supabaseAuthRequest(endpoint, options = {}) {
     throw supabaseError(502, "invalid_auth_response", "Supabase Auth returned an invalid response.");
   }
   if (!response.ok) {
+    const errorCode = String(payload.code || payload.error_code || payload.error || "");
+    const errorMessage = String(payload.msg || payload.message || payload.error_description || "");
+    console.error("Supabase Auth API rejected request:", {
+      endpoint: endpoint.split("?")[0],
+      status: response.status,
+      code: errorCode,
+      message: errorMessage.slice(0, 300),
+    });
     throw supabaseError(
       response.status,
-      String(payload.code || payload.error_code || payload.error || ""),
-      String(payload.msg || payload.message || payload.error_description || "")
+      errorCode,
+      errorMessage
     );
   }
   return payload;
