@@ -56,7 +56,7 @@ The existing Supabase database is shared by all devices. The Render disk remains
 Configure these Supabase Auth settings without recreating the project or database:
 
 1. Keep public Email sign-ups disabled. Existing users must already be provisioned in this Supabase project.
-2. Configure the Google provider with the same OAuth client ID used by `backend-config.js`, and its client secret in Supabase.
+2. Configure the Google provider with the same OAuth client ID used by `backend-config.js`, and its client secret in Supabase. In Google Cloud, add `https://divyaps3054-hub.github.io` as an authorized JavaScript origin and `https://tslrqgojisjqeyrnqdeg.supabase.co/auth/v1/callback` as an authorized redirect URI.
 3. Run [farm_records_rls.sql](./supabase/farm_records_rls.sql) in the Supabase SQL Editor. It enables RLS on the existing `public.farm_records` table, denies `anon` access, and allows authenticated users to access the shared records. It does not drop or recreate tables or rows.
 4. Run the read-only checks in [verify_farm_records_rls.sql](./supabase/verify_farm_records_rls.sql) and confirm `farm_records` has RLS enabled and the authenticated access policy is present.
 
@@ -66,7 +66,7 @@ Set these Render environment variables:
 - `SUPABASE_ANON_KEY` - the project's public/anon API key; keep it in Render for the backend flow.
 - `SUPABASE_SERVICE_ROLE_KEY` - server-side only; used only for the existing legacy JSON-to-Supabase fallback. Never put it in frontend files.
 - `FARM_USERS` - optional legacy account list used only for login alerts; it does not restrict authentication or farm data access.
-- `GOOGLE_CLIENT_ID` and `ALLOWED_ORIGIN` - keep the existing values.
+- `GOOGLE_CLIENT_ID` - the same OAuth client ID used in `backend-config.js` and Supabase. `ALLOWED_ORIGIN` should remain `https://divyaps3054-hub.github.io`.
 - `RESEND_API_KEY` is optional and only used for existing login-alert emails.
 
 Supabase Auth stores and verifies passwords. Email/password login returns a session directly after Supabase accepts the credentials; Google login returns a session after Google and Supabase validate the ID token. The existing farm records are not modified by the auth/RLS setup.

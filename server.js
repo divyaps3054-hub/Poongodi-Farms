@@ -5,7 +5,7 @@ const crypto = require("node:crypto");
 
 const PORT = Number(process.env.PORT) || 3000;
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID ||
-  "141270882885-jtusd34ofr0pfpbro6udqqgol6gepfsp.apps.googleusercontent.com";
+  "1015258573255-j6338k8ebjk60qqge38bqsdv64sf8tt.apps.googleusercontent.com";
 const FRONTEND_URL = process.env.FRONTEND_URL ||
   "https://divyaps3054-hub.github.io/Poongodi-Farms/";
 const ROOT = __dirname;
