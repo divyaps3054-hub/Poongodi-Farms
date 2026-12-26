@@ -418,7 +418,7 @@ function authFailureMessage(error, flow) {
     ) {
       return {
         status: 409,
-        message: "An account already exists for this email. Use Login if it has a password. If you created it with Google, sign in with Google first, then open your profile menu and choose Set Farm Password.",
+        message: "An account already exists for this email. Sign in using its existing authentication method.",
       };
     }
     if (code.includes("weak_password") || providerMessage.includes("password")) {
@@ -605,25 +605,6 @@ const server = http.createServer(async (request, response) => {
       return sendJson(response, 200, { success: true });
     }
 
-    if (request.method === "POST" && url.pathname === "/api/account/password") {
-      const farmUser = await authenticatedFarmUser(request);
-      if (!farmUser) return sendJson(response, 401, { error: "Sign in before changing your password." });
-      const body = await readBody(request);
-      const password = String(body.password || "");
-      if (password.length < 8) return sendJson(response, 400, { error: "Password must be at least 8 characters." });
-      try {
-        await supabaseAuthRequest("user", {
-          method: "PUT",
-          accessToken: farmUser.accessToken,
-          body: { password },
-        });
-        return sendJson(response, 200, { success: true });
-      } catch (error) {
-        const failure = authFailureMessage(error, "password-update");
-        return sendJson(response, failure.status, { error: failure.message });
-      }
-    }
-
     if (url.pathname === "/api/records" && request.method === "GET") {
       const farmUser = await authenticatedFarmUser(request);
       if (!farmUser) return sendJson(response, 401, { error: "Your session is invalid or expired. Please sign in again." });
@@ -638,6 +619,11 @@ const server = http.createServer(async (request, response) => {
       const validationError = validateRecord(body);
       if (validationError) return sendJson(response, 400, { error: validationError });
       const records = await readRecords(farmUser.accessToken);
+      if (records.some((record) => record.date === normalizeRecordDate(body.date))) {
+        return sendJson(response, 409, {
+          error: "A daily record already exists for this date. Refresh and edit that record instead of adding a duplicate.",
+        });
+      }
       const recordId = typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
         : `record-${Date.now()}-${crypto.randomBytes(8).toString("hex")}`;
@@ -667,6 +653,10 @@ const server = http.createServer(async (request, response) => {
       const normalizedDate = normalizeRecordDate(body.date);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(normalizedDate)) {
         return sendJson(response, 400, { error: "Date must be in YYYY-MM-DD format" });
+      }
+      if (normalizedDate !== records[index].date &&
+          records.some((record, recordIndex) => recordIndex !== index && record.date === normalizedDate)) {
+        return sendJson(response, 409, { error: "Another daily record already exists for this date." });
       }
       records[index] = {
         ...records[index],

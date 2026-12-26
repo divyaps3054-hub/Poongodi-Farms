@@ -866,10 +866,6 @@ body{
                 📋 Account Details
             </div>
 
-            <div class="menu-item" onclick="openFarmPassword(event)">
-                🔒 Change Password
-            </div>
-
             <div class="menu-item">
                 🌐 Language
             </div>
@@ -954,6 +950,18 @@ body{
             <h2 id="stockQuailEggs">0</h2>
         </div>
 
+        <div class="stat-card">
+            <div class="icon">🥚</div>
+            <p>Nattu Koli Eggs Remaining</p>
+            <h2 id="stockNattuEggs">0</h2>
+        </div>
+
+        <div class="stat-card">
+            <div class="icon">🍗</div>
+            <p>Quail Meat Remaining</p>
+            <h2 id="stockQuailMeat">0</h2>
+        </div>
+
     </div>
 
 </div>
@@ -987,6 +995,41 @@ body{
             <div class="form-group">
                 <label>🥚 Quail Egg Boxes Sold</label>
                 <input type="number" id="quailEggsSold" placeholder="Enter quantity">
+            </div>
+
+            <div class="form-group">
+                <label>🐦 Quail Produced</label>
+                <input type="number" id="quailProduced" min="0" placeholder="Enter quantity">
+            </div>
+
+            <div class="form-group">
+                <label>⚠️ Quail Mortality</label>
+                <input type="number" id="quailMortality" min="0" placeholder="Enter quantity">
+            </div>
+
+            <div class="form-group">
+                <label>🍗 Quail Meat Sold</label>
+                <input type="number" id="quailMeatSold" min="0" placeholder="Enter quantity">
+            </div>
+
+            <div class="form-group">
+                <label>₹ Quail Bird Rate</label>
+                <input type="number" id="quailMeatRate" min="0" step="0.01" placeholder="Rate per bird">
+            </div>
+
+            <div class="form-group">
+                <label>🥚 Nattu Koli Eggs Produced</label>
+                <input type="number" id="nattuProduced" min="0" placeholder="Enter quantity">
+            </div>
+
+            <div class="form-group">
+                <label>🥚 Nattu Koli Eggs Sold</label>
+                <input type="number" id="nattuSold" min="0" placeholder="Enter quantity">
+            </div>
+
+            <div class="form-group">
+                <label>₹ Nattu Koli Egg Rate</label>
+                <input type="number" id="nattuRate" min="0" step="0.01" placeholder="Rate per egg">
             </div>
 
             <div class="form-group">
@@ -1169,24 +1212,6 @@ body{
 
 </div>
 
-<div class="modal" id="passwordModal">
-    <div class="modal-box">
-        <h2>Set Farm Password</h2>
-        <p>Use this password with your email to sign in next time.</p>
-        <div class="input-group">
-            <label for="newFarmPassword">New password (at least 8 characters)</label>
-            <input type="password" id="newFarmPassword" autocomplete="new-password">
-        </div>
-        <div class="input-group">
-            <label for="confirmFarmPassword">Confirm new password</label>
-            <input type="password" id="confirmFarmPassword" autocomplete="new-password">
-        </div>
-        <button class="save-btn" type="button" onclick="saveFarmPassword()">Save Password</button>
-        <button class="close-btn" type="button" onclick="closeFarmPassword()">Cancel</button>
-    </div>
-</div>
-
-
 <script src="backend-config.js"></script>
 <script>
 
@@ -1196,6 +1221,7 @@ let currentUser = "";
 let canEdit = false;
 let language = localStorage.getItem("farmLanguage") || "en";
 let editingIndex = null;
+let savingRecord = false;
 
 let records = [];
 const API_BASE_URL = window.FARM_API_URL || "";
@@ -1329,16 +1355,24 @@ new Date().toDateString();
 
 ["quailEggsSold","quailEggRate","quailFeedKg","quailFeedRate"]
     .forEach(id => document.getElementById(id).addEventListener("input", calculateTotalSales));
+["nattuSold","nattuRate","quailMeatSold","quailMeatRate"]
+    .forEach(id => document.getElementById(id).addEventListener("input", calculateTotalSales));
 
 function calculateTotalSales(){
-    const value =
+    const eggSales =
         (Number(document.getElementById("quailEggsSold").value) || 0) *
         (Number(document.getElementById("quailEggRate").value) || 0);
+    const nattuSales =
+        (Number(document.getElementById("nattuSold").value) || 0) *
+        (Number(document.getElementById("nattuRate").value) || 0);
+    const quailMeatSales =
+        (Number(document.getElementById("quailMeatSold").value) || 0) *
+        (Number(document.getElementById("quailMeatRate").value) || 0);
     const feedCost =
         (Number(document.getElementById("quailFeedKg").value) || 0) *
         (Number(document.getElementById("quailFeedRate").value) || 0);
     document.getElementById("quailFeedCost").value = feedCost;
-    document.getElementById("totalSales").value = value;
+    document.getElementById("totalSales").value = eggSales + nattuSales + quailMeatSales;
 }
 
 
@@ -1570,6 +1604,9 @@ function applyLanguage(){
         ["Current Stock", "தற்போதைய இருப்பு"],
         ["Quail Eggs Remaining", "மீதமுள்ள காடை முட்டைகள்"],
         ["Quail Egg Boxes Remaining", "மீதமுள்ள காடை முட்டை பெட்டிகள்"],
+        ["Nattu Koli Eggs Remaining", "மீதமுள்ள நாட்டுக்கோழி முட்டைகள்"],
+        ["Quail Meat Remaining", "மீதமுள்ள காடை இறைச்சி"],
+        ["Quail Meat Sold", "விற்ற காடை இறைச்சி"],
         ["Add / Update Daily Farm Details", "தினசரி பண்ணை தகவலை சேர்க்க / புதுப்பிக்க"],
         ["Enter today's farm production and sales details", "இன்றைய உற்பத்தி மற்றும் விற்பனை தகவல்களை உள்ளிடவும்"],
         ["📅 Date", "📅 தேதி"],
@@ -1597,6 +1634,10 @@ function applyLanguage(){
         ["💾 Save Daily Data", "💾 தினசரி தகவலை சேமிக்கவும்"],
         ["Farm History", "பண்ணை வரலாறு"],
         ["Previous daily farm records", "முந்தைய தினசரி பண்ணை பதிவுகள்"],
+        ["Daily Production, Sales & Closing Stock", "தினசரி உற்பத்தி, விற்பனை மற்றும் இறுதி இருப்பு"],
+        ["Quail Egg Boxes Produced / Sold / Closing", "காடை முட்டை பெட்டி உற்பத்தி / விற்பனை / இறுதி இருப்பு"],
+        ["Nattu Koli Eggs Produced / Sold / Closing", "நாட்டுக்கோழி முட்டை உற்பத்தி / விற்பனை / இறுதி இருப்பு"],
+        ["Quail Meat Produced / Sold / Mortality / Closing", "காடை உற்பத்தி / விற்பனை / இறப்பு / இறுதி இருப்பு"],
         ["Farm Reports", "பண்ணை அறிக்கைகள்"],
         ["Complete farm business overview", "முழுமையான பண்ணை வணிக சுருக்கம்"],
         ["Total Quail Egg Boxes Sold", "மொத்த விற்ற காடை முட்டை பெட்டிகள்"],
@@ -1619,12 +1660,6 @@ function applyLanguage(){
         ["Authorized Family Member", "அங்கீகரிக்கப்பட்ட குடும்ப உறுப்பினர்"],
         ["Profile", "சுயவிவரம்"],
         ["Account Details", "கணக்கு விவரங்கள்"],
-        ["Change Password", "கடவுச்சொல்லை மாற்று"],
-        ["Set Farm Password", "பண்ணை கடவுச்சொல்லை அமைக்கவும்"],
-        ["Use this password with your email to sign in next time.", "அடுத்த முறை உள்நுழைய இந்த கடவுச்சொல்லையும் உங்கள் மின்னஞ்சலையும் பயன்படுத்தவும்."],
-        ["New password (at least 8 characters)", "புதிய கடவுச்சொல் (குறைந்தது 8 எழுத்துகள்)"],
-        ["Confirm new password", "புதிய கடவுச்சொல்லை உறுதிப்படுத்தவும்"],
-        ["Save Password", "கடவுச்சொல்லை சேமிக்கவும்"],
         ["Cancel", "ரத்து செய்"],
         ["Language", "மொழி"],
         ["Logout", "வெளியேறு"]
@@ -1792,42 +1827,6 @@ function closeProfile(){
 
 }
 
-function openFarmPassword(event){
-    event.stopPropagation();
-    document.getElementById("profileMenu").classList.remove("active");
-    document.getElementById("newFarmPassword").value="";
-    document.getElementById("confirmFarmPassword").value="";
-    document.getElementById("passwordModal").classList.add("active");
-}
-
-function closeFarmPassword(){
-    document.getElementById("passwordModal").classList.remove("active");
-}
-
-async function saveFarmPassword(){
-    const password = document.getElementById("newFarmPassword").value;
-    const confirmation = document.getElementById("confirmFarmPassword").value;
-    if(password.length < 8){
-        alert("Password must be at least 8 characters.");
-        return;
-    }
-    if(password !== confirmation){
-        alert("Passwords do not match.");
-        return;
-    }
-    try{
-        await apiRequest("/api/account/password", {
-            method:"POST",
-            body:JSON.stringify({password})
-        });
-        closeFarmPassword();
-        alert("Farm password saved. You can now sign in with your email and this password.");
-    }catch(error){
-        alert("Unable to save password: " + error.message);
-    }
-}
-
-
 /* ================= PROFILE PHOTO ================= */
 
 function uploadProfile(event){
@@ -1909,18 +1908,69 @@ async function saveRecord(){
         return;
     }
 
+    if(savingRecord) return;
+
+    const recordDate = normalizeDateForApi(document.getElementById("date").value);
+    if(!recordDate){
+        alert("Please select a valid date");
+        return;
+    }
+
+    if(editingIndex === null){
+        let existingIndex = -1;
+        records.forEach((existingRecord, index) => {
+            if(existingRecord.date === recordDate) existingIndex = index;
+        });
+        if(existingIndex !== -1){
+            if(!confirm("A daily record already exists for this date. Update the existing record instead of adding it again?")){
+                return;
+            }
+            editingIndex = existingIndex;
+        }
+    }
+
     calculateTotalSales();
 
     let record={
 
-        date:normalizeDateForApi(document.getElementById("date").value),
+        ...(editingIndex!==null ? records[editingIndex] : {}),
+
+        date:recordDate,
 
         quailEggProduced:Number(
             document.getElementById("quailEggProduced").value
         ) || 0,
 
-        quailEggsSold:Number(
+        quailEggBoxesSold:Number(
             document.getElementById("quailEggsSold").value
+        ) || 0,
+
+        quailProduced:Number(
+            document.getElementById("quailProduced").value
+        ) || 0,
+
+        quailMortality:Number(
+            document.getElementById("quailMortality").value
+        ) || 0,
+
+        quailMeatSold:Number(
+            document.getElementById("quailMeatSold").value
+        ) || 0,
+
+        quailMeatRate:Number(
+            document.getElementById("quailMeatRate").value
+        ) || 0,
+
+        nattuProduced:Number(
+            document.getElementById("nattuProduced").value
+        ) || 0,
+
+        nattuSold:Number(
+            document.getElementById("nattuSold").value
+        ) || 0,
+
+        nattuRate:Number(
+            document.getElementById("nattuRate").value
         ) || 0,
 
         quailEggRate:Number(
@@ -1959,15 +2009,7 @@ async function saveRecord(){
     };
 
 
-    if(!record.date){
-
-        alert("Please select a valid date");
-
-        return;
-
-    }
-
-
+    savingRecord = true;
     try{
         if(editingIndex!==null){
             await apiRequest("/api/records/"+records[editingIndex].id, {
@@ -1987,6 +2029,8 @@ async function saveRecord(){
         await loadRecords();
     }catch(error){
         alert("Unable to save daily data: "+error.message);
+    }finally{
+        savingRecord = false;
     }
 
 }
@@ -2021,20 +2065,132 @@ function renderHistory(){
     }</div></div>`;
 }
 
+function recordStockNumber(record, field){
+    const value = Number(record[field]);
+    return Number.isFinite(value) ? value : 0;
+}
+
+function recordQuailEggBoxesSold(record){
+    if(Object.prototype.hasOwnProperty.call(record, "quailEggBoxesSold")){
+        return recordStockNumber(record, "quailEggBoxesSold");
+    }
+    return Object.prototype.hasOwnProperty.call(record, "quailEggProduced")
+        ? recordStockNumber(record, "quailEggsSold")
+        : 0;
+}
+
+function calculateStockLedger(asOfDate){
+    const daily = new Map();
+    const seenIds = new Set();
+    const validRecords = [];
+    records.forEach((record, index) => {
+        if(!record || !/^\d{4}-\d{2}-\d{2}$/.test(record.date) ||
+            (asOfDate && record.date > asOfDate)) return;
+        if(record.id){
+            if(seenIds.has(record.id)) return;
+            seenIds.add(record.id);
+        }
+        validRecords.push({record, index});
+    });
+    validRecords.sort((left, right) =>
+        left.record.date.localeCompare(right.record.date) || left.index - right.index
+    );
+
+    validRecords.forEach(({record}) => {
+        if(!daily.has(record.date)){
+            daily.set(record.date, {
+                date:record.date,
+                quailEggs:{produced:0, sold:0, closing:0},
+                nattuEggs:{produced:0, sold:0, closing:0},
+                quailMeat:{produced:0, sold:0, reduced:0, closing:0, availableSnapshot:null}
+            });
+        }
+        const day = daily.get(record.date);
+        if(Object.prototype.hasOwnProperty.call(record, "quailEggProduced") ||
+            Object.prototype.hasOwnProperty.call(record, "quailEggBoxesSold")){
+            day.quailEggs.produced += recordStockNumber(record, "quailEggProduced");
+            day.quailEggs.sold += recordQuailEggBoxesSold(record);
+        }
+        day.nattuEggs.produced += recordStockNumber(record, "nattuProduced");
+        day.nattuEggs.sold += recordStockNumber(record, "nattuSold");
+
+        day.quailMeat.produced += recordStockNumber(record, "quailProduced");
+        day.quailMeat.sold += Object.prototype.hasOwnProperty.call(record, "quailMeatSoldClean") ||
+            Object.prototype.hasOwnProperty.call(record, "quailMeatSoldWithoutClean")
+            ? recordStockNumber(record, "quailMeatSoldClean") +
+                recordStockNumber(record, "quailMeatSoldWithoutClean")
+            : recordStockNumber(record, "quailMeatSold");
+        day.quailMeat.reduced += recordStockNumber(record, "quailMortality");
+        if(day.quailMeat.availableSnapshot === null &&
+            Object.prototype.hasOwnProperty.call(record, "quailMeatAvailable")){
+            day.quailMeat.availableSnapshot = recordStockNumber(record, "quailMeatAvailable");
+        }
+    });
+
+    const dates = [...daily.keys()].sort();
+    const firstMeatSnapshotDate = dates.find(date =>
+        daily.get(date).quailMeat.availableSnapshot !== null
+    );
+    let quailMeatOpeningStock = 0;
+    if(firstMeatSnapshotDate){
+        const snapshotDay = daily.get(firstMeatSnapshotDate).quailMeat;
+        const netBeforeSnapshot = dates
+            .filter(date => date < firstMeatSnapshotDate)
+            .reduce((total, date) => {
+                const meat = daily.get(date).quailMeat;
+                return total + meat.produced - meat.sold - meat.reduced;
+            }, 0);
+        quailMeatOpeningStock = snapshotDay.availableSnapshot - netBeforeSnapshot -
+            snapshotDay.produced + snapshotDay.reduced;
+    }
+
+    let quailEggStock = 0;
+    let nattuEggStock = 0;
+    let quailMeatStock = quailMeatOpeningStock;
+    dates.forEach(date => {
+        const day = daily.get(date);
+        quailEggStock += day.quailEggs.produced - day.quailEggs.sold;
+        nattuEggStock += day.nattuEggs.produced - day.nattuEggs.sold;
+        quailMeatStock += day.quailMeat.produced - day.quailMeat.sold - day.quailMeat.reduced;
+        day.quailEggs.closing = quailEggStock;
+        day.nattuEggs.closing = nattuEggStock;
+        day.quailMeat.closing = quailMeatStock;
+    });
+    return daily;
+}
+
+function stockSummaryMarkup(day){
+    if(!day) return "";
+    return `<div class="history-card">
+        <h3>Daily Production, Sales &amp; Closing Stock</h3>
+        <div class="history-grid">
+            <div class="history-data"><small>Quail Egg Boxes Produced / Sold / Closing</small><h4>${day.quailEggs.produced} / ${day.quailEggs.sold} / ${day.quailEggs.closing}</h4></div>
+            <div class="history-data"><small>Nattu Koli Eggs Produced / Sold / Closing</small><h4>${day.nattuEggs.produced} / ${day.nattuEggs.sold} / ${day.nattuEggs.closing}</h4></div>
+            <div class="history-data"><small>Quail Meat Produced / Sold / Mortality / Closing</small><h4>${day.quailMeat.produced} / ${day.quailMeat.sold} / ${day.quailMeat.reduced} / ${day.quailMeat.closing}</h4></div>
+        </div>
+    </div>`;
+}
+
 function showHistoryDate(date){
     const target = document.getElementById("historyDateRecords");
     if(!target) return;
     const selected = records.map((record, index) => ({record, index}))
         .filter(item => item.record.date === date).reverse();
-    target.innerHTML = selected.map(({record, index}) => {
+    const stockDay = calculateStockLedger(date).get(date);
+    target.innerHTML = stockSummaryMarkup(stockDay) + selected.map(({record, index}) => {
         const expenses = (record.quailFeedCost || 0) + (record.otherExpenses || 0);
         const profit = (record.totalSales || 0) - expenses;
         return `<div class="history-card">
             <div class="history-top"><div class="history-date">📅 ${record.date}</div>
             <small>Updated by ${record.updatedBy || record.user}</small></div>
             <div class="history-grid">
-                <div class="history-data"><small>Quail Egg Boxes Produced</small><h4>${Number(record.quailEggProduced ?? record.quailProduced) || 0}</h4></div>
-                <div class="history-data"><small>Quail Egg Boxes Sold</small><h4>${record.quailEggsSold || 0}</h4></div>
+                <div class="history-data"><small>Quail Egg Boxes Produced</small><h4>${recordStockNumber(record, "quailEggProduced")}</h4></div>
+                <div class="history-data"><small>Quail Egg Boxes Sold</small><h4>${recordQuailEggBoxesSold(record)}</h4></div>
+                <div class="history-data"><small>Quail Produced</small><h4>${recordStockNumber(record, "quailProduced")}</h4></div>
+                <div class="history-data"><small>Quail Mortality</small><h4>${recordStockNumber(record, "quailMortality")}</h4></div>
+                <div class="history-data"><small>Quail Meat Sold</small><h4>${recordStockNumber(record, "quailMeatSold")}</h4></div>
+                <div class="history-data"><small>Nattu Koli Eggs Produced</small><h4>${recordStockNumber(record, "nattuProduced")}</h4></div>
+                <div class="history-data"><small>Nattu Koli Eggs Sold</small><h4>${recordStockNumber(record, "nattuSold")}</h4></div>
                 <div class="history-data"><small>Total Sales</small><h4>₹${record.totalSales || 0}</h4></div>
                 <div class="history-data"><small>Expenses</small><h4>₹${expenses}</h4></div>
                 <div class="history-data"><small>Profit / Loss</small><h4>₹${profit}</h4></div>
@@ -2067,9 +2223,17 @@ function editRecord(index){
 
     document.getElementById("date").value=r.date;
 
-    document.getElementById("quailEggProduced").value=r.quailEggProduced || r.quailProduced || 0;
+    document.getElementById("quailEggProduced").value=recordStockNumber(r, "quailEggProduced");
 
-    document.getElementById("quailEggsSold").value=r.quailEggsSold;
+    document.getElementById("quailEggsSold").value=recordQuailEggBoxesSold(r);
+
+    document.getElementById("quailProduced").value=recordStockNumber(r, "quailProduced");
+    document.getElementById("quailMortality").value=recordStockNumber(r, "quailMortality");
+    document.getElementById("quailMeatSold").value=recordStockNumber(r, "quailMeatSold");
+    document.getElementById("quailMeatRate").value=recordStockNumber(r, "quailMeatRate");
+    document.getElementById("nattuProduced").value=recordStockNumber(r, "nattuProduced");
+    document.getElementById("nattuSold").value=recordStockNumber(r, "nattuSold");
+    document.getElementById("nattuRate").value=recordStockNumber(r, "nattuRate");
 
     document.getElementById("quailEggRate").value=r.quailEggRate;
 
@@ -2145,47 +2309,28 @@ function updateDashboard(){
                 : "Record date:";
     document.getElementById("dashboardDateLabel").innerText = dashboardLabel;
     document.getElementById("todayDate").innerText = latest ? latestDate : today.toDateString();
-    const latestRecordByDate = new Map();
-    records.forEach((record, index) => {
-        if(!/^\d{4}-\d{2}-\d{2}$/.test(record.date)) return;
-        const existing = latestRecordByDate.get(record.date);
-        const timestamp = Date.parse(record.updatedAt || record.createdAt || "");
-        const previousTimestamp = existing
-            ? Date.parse(existing.record.updatedAt || existing.record.createdAt || "")
-            : NaN;
-        if(!existing || (Number.isFinite(timestamp) && !Number.isFinite(previousTimestamp)) ||
-            (Number.isFinite(timestamp) && Number.isFinite(previousTimestamp) && timestamp >= previousTimestamp) ||
-            (!Number.isFinite(timestamp) && !Number.isFinite(previousTimestamp) && index > existing.index)){
-            latestRecordByDate.set(record.date, {record, index});
-        }
-    });
-    const stock = [...latestRecordByDate.values()].reduce((total, {record}) => {
-        total += Number(record.quailEggProduced) || 0;
-        total -= Number(record.quailEggsSold) || 0;
-        return total;
-    }, 0);
-
+    const stockDay = calculateStockLedger(latestDate).get(latestDate);
+    document.getElementById("stockQuailEggs").innerText =
+        stockDay ? stockDay.quailEggs.closing : 0;
+    document.getElementById("stockNattuEggs").innerText =
+        stockDay ? stockDay.nattuEggs.closing : 0;
+    document.getElementById("stockQuailMeat").innerText =
+        stockDay ? stockDay.quailMeat.closing : 0;
 
     if(!latest){
         document.getElementById("dashQuailEggs").innerText="0";
         document.getElementById("dashSales").innerText="₹0";
-        document.getElementById("stockQuailEggs").innerText="0";
         return;
 
     }
 
 
     document.getElementById("dashQuailEggs")
-    .innerText=Number(latest.quailEggsSold) || 0;
+    .innerText=recordQuailEggBoxesSold(latest);
 
 
     document.getElementById("dashSales")
     .innerText="₹"+(Number(latest.totalSales) || 0);
-
-
-    document.getElementById("stockQuailEggs")
-    .innerText=stock;
-
 
 }
 
@@ -2207,7 +2352,7 @@ function updateReports(){
 
     records.forEach(r=>{
 
-        quailEggs+=r.quailEggsSold;
+        quailEggs+=recordQuailEggBoxesSold(r);
 
         nattuEggs+=r.nattuSold;
 

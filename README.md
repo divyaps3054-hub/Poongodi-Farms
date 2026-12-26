@@ -26,7 +26,7 @@ The frontend uses these endpoints for login, daily data, history, dashboard, and
 
 ## Account setup
 
-Email/password and Google sign-in use Supabase Auth directly. Only accounts already provisioned in the existing Supabase project can sign in; public sign-up is not exposed by the app. Signed-in accounts can read, add, edit, and delete the shared farm records. Legacy account files and password hashes are not used to verify passwords. GitHub Pages calls the Render backend; passwords are sent only to Supabase Auth and are never compared or stored by the frontend or this server.
+Email/password and Google sign-in use Supabase Auth directly. Email/password login is not restricted to a configured email list; Supabase validates each account and password. New account creation requires Supabase Auth sign-ups to be enabled. Only authenticated Supabase accounts can read, add, edit, or delete shared farm records. `FARM_USERS` is only used for optional login-alert email matching and is not an authentication allowlist. GitHub Pages calls the Render backend; passwords are sent only to Supabase Auth and are never compared or stored by the frontend or this server.
 
 ## GitHub Pages and shared data
 
@@ -70,6 +70,8 @@ Set these Render environment variables:
 - `GOOGLE_CLIENT_ID` - the same OAuth client ID used in `backend-config.js` and Supabase. `ALLOWED_ORIGIN` should remain `https://divyaps3054-hub.github.io`.
 - `RESEND_API_KEY` is optional and only used for existing login-alert emails.
 
-Supabase Auth stores and verifies passwords. Email/password registration is available on the login page; when email confirmation is enabled, users must confirm before signing in. Google login can create a Supabase user when sign-ups are enabled. All authenticated users can view, add, edit, and delete the shared farm records. Do not enable public sign-ups unless that access is intended. The existing farm records are not modified by the auth/RLS setup.
+Supabase Auth stores and verifies passwords. Email/password registration is available on the login page; when email confirmation is enabled, users must confirm before signing in. Google login can create a Supabase user when sign-ups are enabled. All authenticated users can view, add, edit, and delete the shared farm records. The existing farm records are not modified by the auth/RLS setup.
 
-Legacy scrypt passwords cannot be converted; set the desired password for each existing user in Supabase Auth. Actual provider and RLS behavior must be verified against the configured Supabase project after Render variables and dashboard settings are applied.
+Dashboard and History use the same cumulative stock ledger by `YYYY-MM-DD` for quail egg boxes, Nattu Koli eggs, and quail meat/birds. The legacy `quailMeatAvailable` value is treated only as the initial stock snapshot; later dates use cumulative production, sales, and recorded quail mortality. The daily form offers to update an existing date's record rather than add another, and the API rejects duplicate dates; older records are not deleted. No database migration is required.
+
+Actual provider and RLS behavior must be verified against the configured Supabase project after Render variables and dashboard settings are applied.
