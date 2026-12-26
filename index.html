@@ -1586,8 +1586,8 @@ function applyLanguage(){
         ["💾 Save Daily Data", "💾 தினசரி தகவலை சேமிக்கவும்"],
         ["Farm History", "பண்ணை வரலாறு"],
         ["Previous daily farm records", "முந்தைய தினசரி பண்ணை பதிவுகள்"],
-        ["Daily Production, Sales & Current Stock", "தினசரி உற்பத்தி, விற்பனை மற்றும் தற்போதைய இருப்பு"],
-        ["Quail Egg Boxes Produced / Sold", "காடை முட்டை பெட்டி உற்பத்தி / விற்பனை"],
+        ["Daily Production, Sales & Closing Stock", "தினசரி உற்பத்தி, விற்பனை மற்றும் இறுதி இருப்பு"],
+        ["Quail Egg Boxes Produced / Sold / Closing", "காடை முட்டை பெட்டி உற்பத்தி / விற்பனை / இறுதி இருப்பு"],
         ["Nattu Koli Eggs Produced / Sold / Closing", "நாட்டுக்கோழி முட்டை உற்பத்தி / விற்பனை / இறுதி இருப்பு"],
         ["Quail Meat Produced / Sold / Mortality / Closing", "காடை உற்பத்தி / விற்பனை / இறப்பு / இறுதி இருப்பு"],
         ["Farm Reports", "பண்ணை அறிக்கைகள்"],
@@ -2024,7 +2024,7 @@ function calculateStockLedger(asOfDate){
         if(!daily.has(record.date)){
             daily.set(record.date, {
                 date:record.date,
-                quailEggs:{opening:0, produced:0, sold:0, closing:0},
+                quailEggs:{produced:0, sold:0, closing:0},
                 nattuEggs:{produced:0, sold:0, closing:0},
                 quailMeat:{produced:0, sold:0, reduced:0, closing:0, availableSnapshot:null}
             });
@@ -2073,8 +2073,7 @@ function calculateStockLedger(asOfDate){
     let quailMeatStock = quailMeatOpeningStock;
     dates.forEach(date => {
         const day = daily.get(date);
-        day.quailEggs.opening = quailEggStock;
-        quailEggStock = day.quailEggs.opening + day.quailEggs.produced - day.quailEggs.sold;
+        quailEggStock += day.quailEggs.produced - day.quailEggs.sold;
         nattuEggStock += day.nattuEggs.produced - day.nattuEggs.sold;
         quailMeatStock += day.quailMeat.produced - day.quailMeat.sold - day.quailMeat.reduced;
         day.quailEggs.closing = quailEggStock;
@@ -2087,10 +2086,9 @@ function calculateStockLedger(asOfDate){
 function stockSummaryMarkup(day){
     if(!day) return "";
     return `<div class="history-card">
-        <h3>Daily Production, Sales &amp; Current Stock</h3>
+        <h3>Daily Production, Sales &amp; Closing Stock</h3>
         <div class="history-grid">
-            <div class="history-data"><small>Quail Egg Boxes Produced / Sold</small><h4>${day.quailEggs.produced} / ${day.quailEggs.sold}</h4></div>
-            <div class="history-data"><small>Current Stock</small><h4>${day.quailEggs.closing}</h4><small>${day.quailEggs.opening} + ${day.quailEggs.produced} - ${day.quailEggs.sold}</small></div>
+            <div class="history-data"><small>Quail Egg Boxes Produced / Sold / Closing</small><h4>${day.quailEggs.produced} / ${day.quailEggs.sold} / ${day.quailEggs.closing}</h4></div>
             <div class="history-data"><small>Nattu Koli Eggs Produced / Sold / Closing</small><h4>${day.nattuEggs.produced} / ${day.nattuEggs.sold} / ${day.nattuEggs.closing}</h4></div>
             <div class="history-data"><small>Quail Meat Produced / Sold / Mortality / Closing</small><h4>${day.quailMeat.produced} / ${day.quailMeat.sold} / ${day.quailMeat.reduced} / ${day.quailMeat.closing}</h4></div>
         </div>
