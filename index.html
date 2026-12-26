@@ -2083,16 +2083,8 @@ function calculateStockLedger(asOfDate){
     return daily;
 }
 
-function stockSummaryMarkup(day){
-    if(!day) return "";
-    return `<div class="history-card">
-        <h3>Daily Production, Sales &amp; Closing Stock</h3>
-        <div class="history-grid">
-            <div class="history-data"><small>Quail Egg Boxes Produced / Sold / Closing</small><h4>${day.quailEggs.produced} / ${day.quailEggs.sold} / ${day.quailEggs.closing}</h4></div>
-            <div class="history-data"><small>Nattu Koli Eggs Produced / Sold / Closing</small><h4>${day.nattuEggs.produced} / ${day.nattuEggs.sold} / ${day.nattuEggs.closing}</h4></div>
-            <div class="history-data"><small>Quail Meat Produced / Sold / Mortality / Closing</small><h4>${day.quailMeat.produced} / ${day.quailMeat.sold} / ${day.quailMeat.reduced} / ${day.quailMeat.closing}</h4></div>
-        </div>
-    </div>`;
+function getStockForDate(date){
+    return calculateStockLedger(date).get(date) || null;
 }
 
 function showHistoryDate(date){
@@ -2100,8 +2092,8 @@ function showHistoryDate(date){
     if(!target) return;
     const selected = records.map((record, index) => ({record, index}))
         .filter(item => item.record.date === date).reverse();
-    const stockDay = calculateStockLedger(date).get(date);
-    target.innerHTML = stockSummaryMarkup(stockDay) + selected.map(({record, index}) => {
+    const stockDay = getStockForDate(date);
+    target.innerHTML = selected.map(({record, index}) => {
         const expenses = (record.quailFeedCost || 0) + (record.otherExpenses || 0);
         const profit = (record.totalSales || 0) - expenses;
         return `<div class="history-card">
@@ -2110,11 +2102,7 @@ function showHistoryDate(date){
             <div class="history-grid">
                 <div class="history-data"><small>Quail Egg Boxes Produced</small><h4>${recordStockNumber(record, "quailEggProduced")}</h4></div>
                 <div class="history-data"><small>Quail Egg Boxes Sold</small><h4>${recordQuailEggBoxesSold(record)}</h4></div>
-                <div class="history-data"><small>Quail Produced</small><h4>${recordStockNumber(record, "quailProduced")}</h4></div>
-                <div class="history-data"><small>Quail Mortality</small><h4>${recordStockNumber(record, "quailMortality")}</h4></div>
-                <div class="history-data"><small>Quail Meat Sold</small><h4>${recordStockNumber(record, "quailMeatSold")}</h4></div>
-                <div class="history-data"><small>Nattu Koli Eggs Produced</small><h4>${recordStockNumber(record, "nattuProduced")}</h4></div>
-                <div class="history-data"><small>Nattu Koli Eggs Sold</small><h4>${recordStockNumber(record, "nattuSold")}</h4></div>
+                <div class="history-data"><small>Current Stock</small><h4>${stockDay ? stockDay.quailEggs.closing : 0}</h4></div>
                 <div class="history-data"><small>Total Sales</small><h4>₹${record.totalSales || 0}</h4></div>
                 <div class="history-data"><small>Expenses</small><h4>₹${expenses}</h4></div>
                 <div class="history-data"><small>Profit / Loss</small><h4>₹${profit}</h4></div>
@@ -2225,7 +2213,7 @@ function updateDashboard(){
                 : "Record date:";
     document.getElementById("dashboardDateLabel").innerText = dashboardLabel;
     document.getElementById("todayDate").innerText = latest ? latestDate : today.toDateString();
-    const stockDay = calculateStockLedger(latestDate).get(latestDate);
+    const stockDay = getStockForDate(latestDate);
     document.getElementById("stockQuailEggs").innerText =
         stockDay ? stockDay.quailEggs.closing : 0;
     if(!latest){
