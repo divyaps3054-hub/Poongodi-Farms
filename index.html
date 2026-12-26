@@ -119,6 +119,27 @@ body{
     border-color:#4e8056;
 }
 
+.password-input-wrap{
+    position:relative;
+}
+
+.password-input-wrap input{
+    padding-right:72px;
+}
+
+.password-visibility-toggle{
+    position:absolute;
+    top:50%;
+    right:12px;
+    transform:translateY(-50%);
+    border:0;
+    background:transparent;
+    color:#315c3a;
+    font-size:12px;
+    font-weight:600;
+    cursor:pointer;
+}
+
 .login-btn{
     width:100%;
     border:none;
@@ -776,7 +797,11 @@ body{
 
         <div class="input-group">
             <label>Password</label>
-            <input type="password" id="password" placeholder="Enter password">
+            <div class="password-input-wrap">
+                <input type="password" id="password" placeholder="Enter password">
+                <button class="password-visibility-toggle" id="passwordVisibilityToggle" type="button"
+                    aria-label="Show password" aria-pressed="false" onclick="toggleLoginPasswordVisibility()">Show</button>
+            </div>
         </div>
 
         <button class="login-btn" onclick="login()">
@@ -1319,6 +1344,21 @@ function calculateTotalSales(){
 
 /* ================= LOGIN ================= */
 
+function setLoginPasswordVisibility(visible){
+    const passwordInput = document.getElementById("password");
+    const toggleButton = document.getElementById("passwordVisibilityToggle");
+    passwordInput.type = visible ? "text" : "password";
+    toggleButton.textContent = visible ? "Hide" : "Show";
+    toggleButton.setAttribute("aria-label", visible ? "Hide password" : "Show password");
+    toggleButton.setAttribute("aria-pressed", String(visible));
+}
+
+function toggleLoginPasswordVisibility(){
+    setLoginPasswordVisibility(
+        document.getElementById("password").type === "password"
+    );
+}
+
 async function signup(){
     const email = document.getElementById("email").value.trim();
     const password = document.getElementById("password").value;
@@ -1342,6 +1382,7 @@ async function signup(){
             return;
         }
         document.getElementById("password").value = "";
+        setLoginPasswordVisibility(false);
         alert("If Supabase accepts this signup, it will email a confirmation link. Confirm it, then sign in. If you already have an account, sign in instead.");
     }catch(error){
         alert(error.message);
@@ -1379,6 +1420,7 @@ async function completeLogin(result){
     localStorage.setItem("currentFarmUser",currentUser);
     saveFarmSession(result.session);
     document.getElementById("password").value = "";
+    setLoginPasswordVisibility(false);
 
     try{
         await loadRecords();

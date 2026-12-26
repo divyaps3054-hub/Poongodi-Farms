@@ -412,6 +412,15 @@ function authFailureMessage(error, flow) {
     return { status: 503, message: "Supabase Auth is not configured on the backend. Set SUPABASE_ANON_KEY in Render." };
   }
   if (flow === "signup") {
+    if (
+      ["user_already_exists", "email_exists", "identity_already_exists"].includes(code) ||
+      /already (registered|exists)/i.test(providerMessage)
+    ) {
+      return {
+        status: 409,
+        message: "An account already exists for this email. Use Login if it has a password. If you created it with Google, sign in with Google first, then open your profile menu and choose Set Farm Password.",
+      };
+    }
     if (code.includes("weak_password") || providerMessage.includes("password")) {
       return { status: 400, message: "Password does not meet the Supabase password requirements." };
     }
