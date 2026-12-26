@@ -808,6 +808,10 @@ body{
             Login
         </button>
 
+        <button class="signup-btn" type="button" onclick="requestPasswordReset()">
+            Forgot password?
+        </button>
+
         <button class="signup-btn" type="button" onclick="signup()">
             Create account with email
         </button>
@@ -818,6 +822,27 @@ body{
         <div id="googleSignInButton" style="display:none; margin-top:12px;"></div>
     </div>
 
+</div>
+
+<div class="login-page" id="passwordRecoveryPage" style="display:none;">
+    <div class="login-card">
+        <h1>Reset password</h1>
+        <p id="passwordRecoveryStatus" class="family-text">Enter a new password for your account.</p>
+        <div class="input-group">
+            <label for="recoveryPassword">New password</label>
+            <input type="password" id="recoveryPassword" autocomplete="new-password">
+        </div>
+        <div class="input-group">
+            <label for="recoveryPasswordConfirm">Confirm new password</label>
+            <input type="password" id="recoveryPasswordConfirm" autocomplete="new-password">
+        </div>
+        <button class="login-btn" id="saveRecoveredPasswordButton" onclick="saveRecoveredPassword()">
+            Save new password
+        </button>
+        <button class="signup-btn" type="button" onclick="backToLogin()">
+            Back to login
+        </button>
+    </div>
 </div>
 
 
@@ -1175,6 +1200,7 @@ let canEdit = false;
 let language = localStorage.getItem("farmLanguage") || "en";
 let editingIndex = null;
 let savingRecord = false;
+let recoveryAccessToken = "";
 
 let records = [];
 const API_BASE_URL = window.FARM_API_URL || "";
@@ -1397,6 +1423,95 @@ async function login(){
 
 }
 
+async function requestPasswordReset(){
+    const email = document.getElementById("email").value.trim();
+    if(!email){
+        alert("Enter your email address first.");
+        return;
+    }
+
+    try{
+        await apiRequest("/api/auth/password/recovery", {
+            method:"POST",
+            body:JSON.stringify({email})
+        });
+        alert("If this email has an account, Supabase will send a password reset link.");
+    }catch(error){
+        alert(error.message);
+    }
+}
+
+function handlePasswordRecoveryRedirect(){
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const queryParams = new URLSearchParams(window.location.search);
+    const params = hashParams.get("type") || hashParams.get("error")
+        ? hashParams
+        : queryParams;
+    if(params.get("type") !== "recovery" && !params.get("error")) return false;
+
+    recoveryAccessToken = params.get("access_token") || "";
+    document.getElementById("loginPage").style.display = "none";
+    document.getElementById("passwordRecoveryPage").style.display = "flex";
+    const saveButton = document.getElementById("saveRecoveredPasswordButton");
+    saveButton.disabled = !recoveryAccessToken;
+    if(!recoveryAccessToken){
+        document.getElementById("passwordRecoveryStatus").innerText =
+            "This reset link is invalid or expired. Go back and request a new link.";
+    }
+    return true;
+}
+
+function clearPasswordRecoveryUrl(){
+    const url = new URL(window.location.href);
+    url.hash = "";
+    ["type", "error", "error_code", "error_description", "access_token",
+        "refresh_token", "expires_in", "expires_at", "token_type"]
+        .forEach(key => url.searchParams.delete(key));
+    window.history.replaceState(null, document.title, url.pathname + url.search);
+}
+
+async function saveRecoveredPassword(){
+    if(!recoveryAccessToken){
+        alert("This reset link is invalid or expired. Request a new link.");
+        return;
+    }
+    const password = document.getElementById("recoveryPassword").value;
+    const confirmation = document.getElementById("recoveryPasswordConfirm").value;
+    if(password.length < 8){
+        alert("Password must be at least 8 characters.");
+        return;
+    }
+    if(password !== confirmation){
+        alert("The passwords do not match.");
+        return;
+    }
+
+    try{
+        await apiRequest("/api/auth/password/update", {
+            method:"POST",
+            headers:{"Authorization":"Bearer "+recoveryAccessToken},
+            body:JSON.stringify({password})
+        });
+        recoveryAccessToken = "";
+        document.getElementById("recoveryPassword").value = "";
+        document.getElementById("recoveryPasswordConfirm").value = "";
+        document.getElementById("email").value = "";
+        document.getElementById("passwordRecoveryPage").style.display = "none";
+        document.getElementById("loginPage").style.display = "flex";
+        clearPasswordRecoveryUrl();
+        alert("Password reset successfully. Sign in with your new password.");
+    }catch(error){
+        alert(error.message);
+    }
+}
+
+function backToLogin(){
+    recoveryAccessToken = "";
+    document.getElementById("passwordRecoveryPage").style.display = "none";
+    document.getElementById("loginPage").style.display = "flex";
+    clearPasswordRecoveryUrl();
+}
+
 async function completeLogin(result){
     if(!result.session || !result.session.access_token || !result.session.refresh_token){
         throw new Error("Supabase did not return a valid sign-in session.");
@@ -1434,6 +1549,7 @@ async function completeLogin(result){
 /* ================= AUTO LOGIN ================= */
 
 window.onload=async function(){
+    if(handlePasswordRecoveryRedirect()) return;
     const savedUser = localStorage.getItem("currentFarmUser");
     const savedSession = storedFarmSession();
     if(!savedUser || !savedSession || !savedSession.access_token){
@@ -1541,6 +1657,13 @@ function applyLanguage(){
     });
     const textPairs = [
         ["Family Farm Management", "குடும்ப பண்ணை மேலாண்மை"],
+        ["Forgot password?", "கடவுச்சொல் மறந்துவிட்டதா?"],
+        ["Reset password", "கடவுச்சொல்லை மீட்டமை"],
+        ["Enter a new password for your account.", "உங்கள் கணக்கிற்கான புதிய கடவுச்சொல்லை உள்ளிடவும்."],
+        ["New password", "புதிய கடவுச்சொல்"],
+        ["Confirm new password", "புதிய கடவுச்சொல்லை உறுதிப்படுத்தவும்"],
+        ["Save new password", "புதிய கடவுச்சொல்லைச் சேமிக்கவும்"],
+        ["Back to login", "உள்நுழைவுக்குத் திரும்பு"],
         ["Create account with email", "மின்னஞ்சல் மூலம் கணக்கை உருவாக்கவும்"],
         ["Sign in with Google", "Google மூலம் உள்நுழைக"],
         ["Dashboard", "முகப்பு"],

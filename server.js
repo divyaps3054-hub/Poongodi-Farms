@@ -436,6 +436,14 @@ function authFailureMessage(error, flow) {
       return { status: 401, message: "Invalid email or password." };
     }
   }
+  if (flow === "password-update") {
+    if (error.status === 400 || error.status === 422 || code.includes("weak_password")) {
+      return { status: 400, message: "Password does not meet the Supabase password requirements." };
+    }
+    if (error.status === 401 || error.status === 403) {
+      return { status: 401, message: "This reset link is invalid or expired. Request a new link." };
+    }
+  }
   if (flow === "google" && [400, 401, 403].includes(error.status)) {
     return {
       status: 401,
@@ -522,6 +530,47 @@ const server = http.createServer(async (request, response) => {
         });
       } catch (error) {
         const failure = authFailureMessage(error, "password");
+        return sendJson(response, failure.status, { error: failure.message });
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/auth/password/recovery") {
+      const body = await readBody(request);
+      const email = String(body.email || "").trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return sendJson(response, 400, { error: "Enter a valid email address." });
+      }
+      try {
+        await supabaseAuthRequest(
+          `recover?redirect_to=${encodeURIComponent(FRONTEND_URL)}`,
+          { body: { email } }
+        );
+        return sendJson(response, 200, { success: true });
+      } catch (error) {
+        const failure = authFailureMessage(error, "password-recovery");
+        return sendJson(response, failure.status, { error: failure.message });
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/auth/password/update") {
+      const body = await readBody(request);
+      const farmUser = await authenticatedFarmUser(request);
+      if (!farmUser) {
+        return sendJson(response, 401, { error: "This reset link is invalid or expired. Request a new link." });
+      }
+      const password = String(body.password || "");
+      if (password.length < 8) {
+        return sendJson(response, 400, { error: "Password must be at least 8 characters." });
+      }
+      try {
+        await supabaseAuthRequest("user", {
+          method: "PUT",
+          accessToken: farmUser.accessToken,
+          body: { password },
+        });
+        return sendJson(response, 200, { success: true });
+      } catch (error) {
+        const failure = authFailureMessage(error, "password-update");
         return sendJson(response, failure.status, { error: failure.message });
       }
     }

@@ -14,6 +14,8 @@ No database package or build step is required. The server creates the `data/reco
 ## API
 
 - `POST /api/login` - validates email/password credentials with Supabase Auth and returns a session.
+- `POST /api/auth/password/recovery` - requests a password reset email from Supabase Auth.
+- `POST /api/auth/password/update` - updates a password using the recovery link's verified session.
 - `POST /api/auth/refresh` - refreshes a Supabase Auth session.
 - `POST /api/auth/google/token` - validates a Google ID token with Supabase Auth.
 - `POST /api/logout` - revokes the current Supabase Auth session.
@@ -26,7 +28,7 @@ The frontend uses these endpoints for login, daily data, history, dashboard, and
 
 ## Account setup
 
-Email/password and Google sign-in use Supabase Auth directly. Email/password login is not restricted to a configured email list; Supabase validates each account and password. New account creation requires Supabase Auth sign-ups to be enabled. Only authenticated Supabase accounts can read, add, edit, or delete shared farm records. `FARM_USERS` is only used for optional login-alert email matching and is not an authentication allowlist. GitHub Pages calls the Render backend; passwords are sent only to Supabase Auth and are never compared or stored by the frontend or this server.
+Email/password and Google sign-in use Supabase Auth directly. Email/password login is not restricted to a configured email list; Supabase validates each account and password. The login page can send Supabase password-recovery links to registered email accounts. New account creation requires Supabase Auth sign-ups to be enabled. Only authenticated Supabase accounts can read, add, edit, or delete shared farm records. `FARM_USERS` is only used for optional login-alert email matching and is not an authentication allowlist. GitHub Pages calls the Render backend; passwords are sent only to Supabase Auth and are never compared or stored by the frontend or this server.
 
 ## GitHub Pages and shared data
 
@@ -57,7 +59,7 @@ Configure these Supabase Auth settings without recreating the project or databas
 
 1. Enable new user sign-ups in Supabase Auth so visitors can create accounts with email/password or Google.
 2. Configure the Google provider with the same OAuth client ID used by `backend-config.js`, and its client secret in Supabase. In Google Cloud, add `https://divyaps3054-hub.github.io` as an authorized JavaScript origin and `https://tslrqgojisjqeyrnqdeg.supabase.co/auth/v1/callback` as an authorized redirect URI.
-3. In Supabase Auth URL Configuration, allow `https://divyaps3054-hub.github.io/Poongodi-Farms/` as a redirect URL for email confirmations.
+3. In Supabase Auth URL Configuration, allow `https://divyaps3054-hub.github.io/Poongodi-Farms/` as a redirect URL for email confirmations and password resets.
 4. Run [farm_records_rls.sql](./supabase/farm_records_rls.sql) in the Supabase SQL Editor. It enables RLS on the existing `public.farm_records` table, denies `anon` access, and allows authenticated users to access the shared records. It does not drop or recreate tables or rows.
 5. Run the read-only checks in [verify_farm_records_rls.sql](./supabase/verify_farm_records_rls.sql) and confirm `farm_records` has RLS enabled and the authenticated access policy is present.
 
