@@ -34,7 +34,13 @@ const SUPABASE_ANON_KEY = String(
   process.env.SUPABASE_ANON_KEY ||
   process.env.SUPABASE_PUBLISHABLE_KEY ||
   ""
-).trim();
+)
+  .trim()
+  .replace(/^['"]|['"]$/g, "");
+
+if (!SUPABASE_ANON_KEY) {
+  console.error("Supabase Auth is not configured. Set SUPABASE_ANON_KEY in Render.");
+}
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(YEAR_ARCHIVE_DIR, { recursive: true });
@@ -428,6 +434,13 @@ const server = http.createServer(async (request, response) => {
       });
       return response.end();
     }
+    if (request.method === "GET" && url.pathname === "/api/auth/status") {
+      return sendJson(response, 200, {
+        configured: Boolean(SUPABASE_URL && SUPABASE_ANON_KEY),
+        googleConfigured: Boolean(GOOGLE_CLIENT_ID),
+        supabaseUrlConfigured: Boolean(process.env.SUPABASE_URL),
+      });
+    }
     if (request.method === "POST" && url.pathname === "/api/login") {
       const body = await readBody(request);
       const email = String(body.email || "").trim().toLowerCase();
@@ -483,7 +496,9 @@ const server = http.createServer(async (request, response) => {
       } catch {
         return sendJson(response, 503, { error: "Google sign-in is temporarily unavailable. Please try again." });
       }
-      if (profile.aud !== GOOGLE_CLIENT_ID || profile.email_verified !== "true") {
+      const emailVerified = profile.email_verified === true ||
+        String(profile.email_verified || "").toLowerCase() === "true";
+      if (profile.aud !== GOOGLE_CLIENT_ID || !emailVerified || !profile.email) {
         return sendJson(response, 401, { error: "Google sign-in could not be verified." });
       }
       const account = accountForEmail(profile.email);

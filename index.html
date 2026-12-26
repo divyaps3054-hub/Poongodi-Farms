@@ -1310,6 +1310,13 @@ async function login(){
 
     clearFarmSession();
     try{
+        const statusResponse = await fetch(apiUrl("/api/auth/status"));
+        if(statusResponse.ok){
+            const status = await statusResponse.json();
+            if(!status.configured){
+                throw new Error("Email login is not configured on the server yet. Set SUPABASE_ANON_KEY in Render.");
+            }
+        }
         const result = await apiRequest("/api/login", {
             method:"POST",
             body:JSON.stringify({email, password})
@@ -1596,6 +1603,13 @@ async function googleLogin(){
 
 async function handleGoogleCredential(response){
     try{
+        const statusResponse = await fetch(apiUrl("/api/auth/status"));
+        if(statusResponse.ok){
+            const status = await statusResponse.json();
+            if(!status.configured){
+                throw new Error("Google login is not configured on the server yet. Set SUPABASE_ANON_KEY in Render.");
+            }
+        }
         const result = await apiRequest("/api/auth/google/token", {
             method:"POST",
             body:JSON.stringify({
