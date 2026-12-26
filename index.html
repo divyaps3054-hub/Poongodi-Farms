@@ -1197,8 +1197,8 @@ async function apiRequest(path, options = {}, allowRefresh = true){
         }
     }
     const headers = {
-        "Content-Type":"application/json",
-        ...(session && session.access_token
+        "Content-Type":isAuthRequest(path) ? "text/plain" : "application/json",
+        ...(!isAuthRequest(path) && session && session.access_token
             ? {"Authorization":"Bearer "+session.access_token}
             : {}),
         ...(options.headers || {})
@@ -1210,7 +1210,10 @@ async function apiRequest(path, options = {}, allowRefresh = true){
             headers
         });
     }catch{
-        throw new Error("Farm server is unavailable. Check your connection and try again.");
+        throw new Error("Login server could not be reached. It may be waking up or temporarily busy. Wait 30 seconds and try again.");
+    }
+    if(response.status === 429){
+        throw new Error("Login server is temporarily busy. Wait 30 seconds and try again.");
     }
     if(!(response.headers.get("content-type") || "").includes("application/json")){
         throw new Error("Farm server returned an invalid response. Please try again later.");
@@ -1330,13 +1333,6 @@ async function signup(){
 
     clearFarmSession();
     try{
-        const statusResponse = await fetch(apiUrl("/api/auth/status"));
-        if(statusResponse.ok){
-            const status = await statusResponse.json();
-            if(!status.configured){
-                throw new Error("Email registration is not configured on the server yet. Set SUPABASE_ANON_KEY in Render.");
-            }
-        }
         const result = await apiRequest("/api/signup", {
             method:"POST",
             body:JSON.stringify({email, password})
@@ -1362,22 +1358,13 @@ async function login(){
 
     clearFarmSession();
     try{
-        const statusResponse = await fetch(apiUrl("/api/auth/status"));
-        if(statusResponse.ok){
-            const status = await statusResponse.json();
-            if(!status.configured){
-                throw new Error("Email login is not configured on the server yet. Set SUPABASE_ANON_KEY in Render.");
-            }
-        }
         const result = await apiRequest("/api/login", {
             method:"POST",
             body:JSON.stringify({email, password})
         });
         await completeLogin(result);
     }catch(error){
-        alert(error.message === "Failed to fetch"
-            ? "Backend is not running. Start the app with: npm start"
-            : error.message);
+        alert(error.message);
         return;
     }
 
@@ -1656,16 +1643,6 @@ async function googleLogin(){
 
 async function handleGoogleCredential(response){
     try{
-        const statusResponse = await fetch(apiUrl("/api/auth/status"));
-        if(statusResponse.ok){
-            const status = await statusResponse.json();
-            if(!status.configured){
-                throw new Error("Google login is not configured on the server yet. Set SUPABASE_ANON_KEY in Render.");
-            }
-            if(status.googleClientId && status.googleClientId !== window.GOOGLE_CLIENT_ID){
-                throw new Error("Google login setup mismatch: Render and backend-config.js must use the same Google OAuth client ID.");
-            }
-        }
         const result = await apiRequest("/api/auth/google/token", {
             method:"POST",
             body:JSON.stringify({
