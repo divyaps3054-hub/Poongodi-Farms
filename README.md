@@ -72,6 +72,6 @@ Set these Render environment variables:
 
 Supabase Auth stores and verifies passwords. Email/password registration is available on the login page; when email confirmation is enabled, users must confirm before signing in. Google login can create a Supabase user when sign-ups are enabled. All authenticated users can view, add, edit, and delete the shared farm records. The existing farm records are not modified by the auth/RLS setup.
 
-Dashboard and History use the same cumulative stock ledger by `YYYY-MM-DD` for quail egg boxes. Each selected History date shows the egg-box current stock alongside its production and sales. The daily form offers to update an existing date's record rather than add another, and the API rejects duplicate dates; older records are not deleted. No database migration is required.
+Dashboard and History use the same cumulative stock ledger by `YYYY-MM-DD` for quail egg boxes. Each selected History date shows the egg-box current stock alongside its production and sales. For legacy duplicate rows on one date, stock uses the latest-updated daily record without deleting old records. The API rejects new duplicate dates. No database migration is required.
 
 Actual provider and RLS behavior must be verified against the configured Supabase project after Render variables and dashboard settings are applied.

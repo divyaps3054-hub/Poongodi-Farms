@@ -2020,6 +2020,18 @@ function calculateStockLedger(asOfDate){
         left.record.date.localeCompare(right.record.date) || left.index - right.index
     );
 
+    const latestEggRecordByDate = new Map();
+    validRecords.forEach(({record, index}) => {
+        if(!Object.prototype.hasOwnProperty.call(record, "quailEggProduced") &&
+            !Object.prototype.hasOwnProperty.call(record, "quailEggBoxesSold")) return;
+        const updatedAt = String(record.updatedAt || record.createdAt || "");
+        const latest = latestEggRecordByDate.get(record.date);
+        if(!latest || updatedAt > latest.updatedAt ||
+            (updatedAt === latest.updatedAt && index > latest.index)){
+            latestEggRecordByDate.set(record.date, {record, index, updatedAt});
+        }
+    });
+
     validRecords.forEach(({record}) => {
         if(!daily.has(record.date)){
             daily.set(record.date, {
@@ -2030,11 +2042,6 @@ function calculateStockLedger(asOfDate){
             });
         }
         const day = daily.get(record.date);
-        if(Object.prototype.hasOwnProperty.call(record, "quailEggProduced") ||
-            Object.prototype.hasOwnProperty.call(record, "quailEggBoxesSold")){
-            day.quailEggs.produced += recordStockNumber(record, "quailEggProduced");
-            day.quailEggs.sold += recordQuailEggBoxesSold(record);
-        }
         day.nattuEggs.produced += recordStockNumber(record, "nattuProduced");
         day.nattuEggs.sold += recordStockNumber(record, "nattuSold");
 
@@ -2049,6 +2056,12 @@ function calculateStockLedger(asOfDate){
             Object.prototype.hasOwnProperty.call(record, "quailMeatAvailable")){
             day.quailMeat.availableSnapshot = recordStockNumber(record, "quailMeatAvailable");
         }
+    });
+
+    latestEggRecordByDate.forEach(({record}, date) => {
+        const day = daily.get(date);
+        day.quailEggs.produced = recordStockNumber(record, "quailEggProduced");
+        day.quailEggs.sold = recordQuailEggBoxesSold(record);
     });
 
     const dates = [...daily.keys()].sort();
