@@ -144,6 +144,17 @@ body{
     margin-top:12px;
 }
 
+.signup-btn{
+    width:100%;
+    border:0;
+    background:transparent;
+    color:#315c3a;
+    padding:12px;
+    font-size:14px;
+    font-weight:600;
+    cursor:pointer;
+}
+
 .language-btn{
     border:1px solid #dce5d8;
     background:#ffffff;
@@ -772,6 +783,10 @@ body{
             Login
         </button>
 
+        <button class="signup-btn" type="button" onclick="signup()">
+            Create account with email
+        </button>
+
         <button class="google-btn" id="googleLoginButton" onclick="googleLogin()">
             Sign in with Google
         </button>
@@ -1263,7 +1278,8 @@ async function refreshFarmSession(session){
 }
 
 function isAuthRequest(path){
-    return path.startsWith("/api/login") || path.startsWith("/api/auth/");
+    return path.startsWith("/api/login") || path.startsWith("/api/signup") ||
+        path.startsWith("/api/auth/");
 }
 
 async function loadRecords(){
@@ -1299,6 +1315,42 @@ function calculateTotalSales(){
 
 
 /* ================= LOGIN ================= */
+
+async function signup(){
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+    if(!email || !password){
+        alert("Enter your email and password to create an account.");
+        return;
+    }
+    if(password.length < 8){
+        alert("Password must be at least 8 characters.");
+        return;
+    }
+
+    clearFarmSession();
+    try{
+        const statusResponse = await fetch(apiUrl("/api/auth/status"));
+        if(statusResponse.ok){
+            const status = await statusResponse.json();
+            if(!status.configured){
+                throw new Error("Email registration is not configured on the server yet. Set SUPABASE_ANON_KEY in Render.");
+            }
+        }
+        const result = await apiRequest("/api/signup", {
+            method:"POST",
+            body:JSON.stringify({email, password})
+        });
+        if(result.session){
+            await completeLogin(result);
+            return;
+        }
+        document.getElementById("password").value = "";
+        alert("If Supabase accepts this signup, it will email a confirmation link. Confirm it, then sign in. If you already have an account, sign in instead.");
+    }catch(error){
+        alert(error.message);
+    }
+}
 
 async function login(){
     const email = document.getElementById("email").value.trim();
@@ -1474,6 +1526,7 @@ function applyLanguage(){
     });
     const textPairs = [
         ["Family Farm Management", "குடும்ப பண்ணை மேலாண்மை"],
+        ["Create account with email", "மின்னஞ்சல் மூலம் கணக்கை உருவாக்கவும்"],
         ["Sign in with Google", "Google மூலம் உள்நுழைக"],
         ["Dashboard", "முகப்பு"],
         ["Add Daily Data", "தினசரி தகவல் சேர்க்கவும்"],

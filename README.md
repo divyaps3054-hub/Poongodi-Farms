@@ -55,10 +55,11 @@ The existing Supabase database is shared by all devices. The Render disk remains
 
 Configure these Supabase Auth settings without recreating the project or database:
 
-1. Keep public Email sign-ups disabled. Existing users must already be provisioned in this Supabase project.
+1. Enable new user sign-ups in Supabase Auth so visitors can create accounts with email/password or Google.
 2. Configure the Google provider with the same OAuth client ID used by `backend-config.js`, and its client secret in Supabase. In Google Cloud, add `https://divyaps3054-hub.github.io` as an authorized JavaScript origin and `https://tslrqgojisjqeyrnqdeg.supabase.co/auth/v1/callback` as an authorized redirect URI.
-3. Run [farm_records_rls.sql](./supabase/farm_records_rls.sql) in the Supabase SQL Editor. It enables RLS on the existing `public.farm_records` table, denies `anon` access, and allows authenticated users to access the shared records. It does not drop or recreate tables or rows.
-4. Run the read-only checks in [verify_farm_records_rls.sql](./supabase/verify_farm_records_rls.sql) and confirm `farm_records` has RLS enabled and the authenticated access policy is present.
+3. In Supabase Auth URL Configuration, allow `https://divyaps3054-hub.github.io/Poongodi-Farms/` as a redirect URL for email confirmations.
+4. Run [farm_records_rls.sql](./supabase/farm_records_rls.sql) in the Supabase SQL Editor. It enables RLS on the existing `public.farm_records` table, denies `anon` access, and allows authenticated users to access the shared records. It does not drop or recreate tables or rows.
+5. Run the read-only checks in [verify_farm_records_rls.sql](./supabase/verify_farm_records_rls.sql) and confirm `farm_records` has RLS enabled and the authenticated access policy is present.
 
 Set these Render environment variables:
 
@@ -69,6 +70,6 @@ Set these Render environment variables:
 - `GOOGLE_CLIENT_ID` - the same OAuth client ID used in `backend-config.js` and Supabase. `ALLOWED_ORIGIN` should remain `https://divyaps3054-hub.github.io`.
 - `RESEND_API_KEY` is optional and only used for existing login-alert emails.
 
-Supabase Auth stores and verifies passwords. Email/password login returns a session directly after Supabase accepts the credentials; Google login returns a session after Google and Supabase validate the ID token. The existing farm records are not modified by the auth/RLS setup.
+Supabase Auth stores and verifies passwords. Email/password registration is available on the login page; when email confirmation is enabled, users must confirm before signing in. Google login can create a Supabase user when sign-ups are enabled. All authenticated users can view, add, edit, and delete the shared farm records. Do not enable public sign-ups unless that access is intended. The existing farm records are not modified by the auth/RLS setup.
 
-All authenticated users can change or delete any shared farm record. Keep Supabase public signup disabled and only provision accounts that should have farm access. Legacy scrypt passwords cannot be converted; set the desired password for each existing user in Supabase Auth. Actual provider and RLS behavior must be verified against the configured Supabase project after Render variables and dashboard settings are applied.
+Legacy scrypt passwords cannot be converted; set the desired password for each existing user in Supabase Auth. Actual provider and RLS behavior must be verified against the configured Supabase project after Render variables and dashboard settings are applied.

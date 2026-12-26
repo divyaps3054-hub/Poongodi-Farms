@@ -403,6 +403,14 @@ function authFailureMessage(error, flow) {
   if (code === "auth_not_configured") {
     return { status: 503, message: "Supabase Auth is not configured on the backend. Set SUPABASE_ANON_KEY in Render." };
   }
+  if (flow === "signup") {
+    if (code.includes("weak_password") || providerMessage.includes("password")) {
+      return { status: 400, message: "Password does not meet the Supabase password requirements." };
+    }
+    if (error.status === 400 || error.status === 422) {
+      return { status: 400, message: "Unable to create the account. Check the email and password requirements, or try signing in if you already have an account." };
+    }
+  }
   if (flow === "password") {
     if (code.includes("email_not_confirmed") || providerMessage.includes("email not confirmed")) {
       return { status: 403, message: "This account's email is not verified. Verify it in Supabase Auth, then try again." };
@@ -444,6 +452,35 @@ const server = http.createServer(async (request, response) => {
         googleClientId: GOOGLE_CLIENT_ID,
         supabaseUrlConfigured: Boolean(process.env.SUPABASE_URL),
       });
+    }
+    if (request.method === "POST" && url.pathname === "/api/signup") {
+      const body = await readBody(request);
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return sendJson(response, 400, { error: "Enter a valid email address." });
+      }
+      if (password.length < 8) {
+        return sendJson(response, 400, { error: "Password must be at least 8 characters." });
+      }
+      try {
+        const authSession = await supabaseAuthRequest(
+          `signup?redirect_to=${encodeURIComponent(FRONTEND_URL)}`,
+          { body: { email, password } }
+        );
+        if (authSession.access_token && authSession.refresh_token) {
+          return sendJson(response, 201, {
+            user: "PRS",
+            canEdit: true,
+            email,
+            session: responseSession(authSession),
+          });
+        }
+        return sendJson(response, 202, { confirmationRequired: true });
+      } catch (error) {
+        const failure = authFailureMessage(error, "signup");
+        return sendJson(response, failure.status, { error: failure.message });
+      }
     }
     if (request.method === "POST" && url.pathname === "/api/login") {
       const body = await readBody(request);
