@@ -950,18 +950,6 @@ body{
             <h2 id="stockQuailEggs">0</h2>
         </div>
 
-        <div class="stat-card">
-            <div class="icon">🥚</div>
-            <p>Nattu Koli Eggs Remaining</p>
-            <h2 id="stockNattuEggs">0</h2>
-        </div>
-
-        <div class="stat-card">
-            <div class="icon">🍗</div>
-            <p>Quail Meat Remaining</p>
-            <h2 id="stockQuailMeat">0</h2>
-        </div>
-
     </div>
 
 </div>
@@ -995,41 +983,6 @@ body{
             <div class="form-group">
                 <label>🥚 Quail Egg Boxes Sold</label>
                 <input type="number" id="quailEggsSold" placeholder="Enter quantity">
-            </div>
-
-            <div class="form-group">
-                <label>🐦 Quail Produced</label>
-                <input type="number" id="quailProduced" min="0" placeholder="Enter quantity">
-            </div>
-
-            <div class="form-group">
-                <label>⚠️ Quail Mortality</label>
-                <input type="number" id="quailMortality" min="0" placeholder="Enter quantity">
-            </div>
-
-            <div class="form-group">
-                <label>🍗 Quail Meat Sold</label>
-                <input type="number" id="quailMeatSold" min="0" placeholder="Enter quantity">
-            </div>
-
-            <div class="form-group">
-                <label>₹ Quail Bird Rate</label>
-                <input type="number" id="quailMeatRate" min="0" step="0.01" placeholder="Rate per bird">
-            </div>
-
-            <div class="form-group">
-                <label>🥚 Nattu Koli Eggs Produced</label>
-                <input type="number" id="nattuProduced" min="0" placeholder="Enter quantity">
-            </div>
-
-            <div class="form-group">
-                <label>🥚 Nattu Koli Eggs Sold</label>
-                <input type="number" id="nattuSold" min="0" placeholder="Enter quantity">
-            </div>
-
-            <div class="form-group">
-                <label>₹ Nattu Koli Egg Rate</label>
-                <input type="number" id="nattuRate" min="0" step="0.01" placeholder="Rate per egg">
             </div>
 
             <div class="form-group">
@@ -1355,24 +1308,23 @@ new Date().toDateString();
 
 ["quailEggsSold","quailEggRate","quailFeedKg","quailFeedRate"]
     .forEach(id => document.getElementById(id).addEventListener("input", calculateTotalSales));
-["nattuSold","nattuRate","quailMeatSold","quailMeatRate"]
-    .forEach(id => document.getElementById(id).addEventListener("input", calculateTotalSales));
 
 function calculateTotalSales(){
     const eggSales =
         (Number(document.getElementById("quailEggsSold").value) || 0) *
         (Number(document.getElementById("quailEggRate").value) || 0);
-    const nattuSales =
-        (Number(document.getElementById("nattuSold").value) || 0) *
-        (Number(document.getElementById("nattuRate").value) || 0);
-    const quailMeatSales =
-        (Number(document.getElementById("quailMeatSold").value) || 0) *
-        (Number(document.getElementById("quailMeatRate").value) || 0);
+    const editedRecord = editingIndex === null ? null : records[editingIndex];
+    const previousEggSales = editedRecord
+        ? recordQuailEggBoxesSold(editedRecord) * recordStockNumber(editedRecord, "quailEggRate")
+        : 0;
+    const preservedOtherSales = editedRecord
+        ? recordStockNumber(editedRecord, "totalSales") - previousEggSales
+        : 0;
     const feedCost =
         (Number(document.getElementById("quailFeedKg").value) || 0) *
         (Number(document.getElementById("quailFeedRate").value) || 0);
     document.getElementById("quailFeedCost").value = feedCost;
-    document.getElementById("totalSales").value = eggSales + nattuSales + quailMeatSales;
+    document.getElementById("totalSales").value = eggSales + preservedOtherSales;
 }
 
 
@@ -1945,34 +1897,6 @@ async function saveRecord(){
             document.getElementById("quailEggsSold").value
         ) || 0,
 
-        quailProduced:Number(
-            document.getElementById("quailProduced").value
-        ) || 0,
-
-        quailMortality:Number(
-            document.getElementById("quailMortality").value
-        ) || 0,
-
-        quailMeatSold:Number(
-            document.getElementById("quailMeatSold").value
-        ) || 0,
-
-        quailMeatRate:Number(
-            document.getElementById("quailMeatRate").value
-        ) || 0,
-
-        nattuProduced:Number(
-            document.getElementById("nattuProduced").value
-        ) || 0,
-
-        nattuSold:Number(
-            document.getElementById("nattuSold").value
-        ) || 0,
-
-        nattuRate:Number(
-            document.getElementById("nattuRate").value
-        ) || 0,
-
         quailEggRate:Number(
             document.getElementById("quailEggRate").value
         ) || 0,
@@ -2227,14 +2151,6 @@ function editRecord(index){
 
     document.getElementById("quailEggsSold").value=recordQuailEggBoxesSold(r);
 
-    document.getElementById("quailProduced").value=recordStockNumber(r, "quailProduced");
-    document.getElementById("quailMortality").value=recordStockNumber(r, "quailMortality");
-    document.getElementById("quailMeatSold").value=recordStockNumber(r, "quailMeatSold");
-    document.getElementById("quailMeatRate").value=recordStockNumber(r, "quailMeatRate");
-    document.getElementById("nattuProduced").value=recordStockNumber(r, "nattuProduced");
-    document.getElementById("nattuSold").value=recordStockNumber(r, "nattuSold");
-    document.getElementById("nattuRate").value=recordStockNumber(r, "nattuRate");
-
     document.getElementById("quailEggRate").value=r.quailEggRate;
 
     document.getElementById("quailFeedKg").value=r.quailFeedKg || 0;
@@ -2312,11 +2228,6 @@ function updateDashboard(){
     const stockDay = calculateStockLedger(latestDate).get(latestDate);
     document.getElementById("stockQuailEggs").innerText =
         stockDay ? stockDay.quailEggs.closing : 0;
-    document.getElementById("stockNattuEggs").innerText =
-        stockDay ? stockDay.nattuEggs.closing : 0;
-    document.getElementById("stockQuailMeat").innerText =
-        stockDay ? stockDay.quailMeat.closing : 0;
-
     if(!latest){
         document.getElementById("dashQuailEggs").innerText="0";
         document.getElementById("dashSales").innerText="₹0";
